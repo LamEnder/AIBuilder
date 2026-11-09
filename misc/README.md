@@ -1,0 +1,42 @@
+# misc: files that are not part of the mod build
+
+Moved out of the project root on 21 Oct 2026. Nothing here is needed by MCreator or Gradle to build the mod;
+you can open, move or delete any of it safely.
+
+## docs/
+| File | What it is |
+|------|------------|
+| AIBUILDER.md | The mod's manual: model setup (`aibuilder.json` options), commands, blueprint library and training data, how the code works, MCreator notes, next-step ideas. Note: the flying options are only in the newer copy inside `updates/jen-flying-1.zip`. |
+
+## updates/  (code update packages, unzip over the project root to apply)
+| File | What it is | Status |
+|------|------------|--------|
+| aibuilder-library-update.zip | 14 Oct: blueprint library, schematic import (.litematic/.schem/.schematic/.nbt), teach-by-demonstration recorder, training-data export, talking via LM Studio. | Already applied (the project's code matches it). Keep as a backup or delete. |
+| jen-flying.zip | 21 Oct, first version of "Jen flies while building". Includes a `JenEntity.java` that would overwrite MCreator's regenerated file. | Outdated, do NOT apply. Delete. |
+| jen-flying-1.zip | 21 Oct, corrected version of the flying update (`JenBuildGoal`, `AIBuilderConfig`, `AIBuilderEvents`, `AIBUILDER.md`). Touches no MCreator-generated file. | Not applied yet. Unzip over the project root to get flying. |
+
+## research/  (Applied Research Methodology course documents)
+| File | What it is |
+|------|------------|
+| Research_Proposal_Cognitive_NPCs_Minecraft_revised_tracked.docx | Revised research proposal with every change shown as tracked changes, so you can review/accept them in Word. |
+| Research_Proposal_Cognitive_NPCs_Minecraft_revised_clean.docx | Same revised proposal with all changes accepted (the version to submit). |
+| Research_Proposal_Cognitive_NPCs_Minecraft_revised.pdf | PDF of the clean revised proposal for printing (23 pages, US Letter). |
+| Research_Proposal_Cognitive_NPCs_Minecraft_revised.pptx | Final 26-slide presentation of the revised proposal, with speaker notes (about 25 min). |
+| Research_Proposal_Cognitive_NPCs_Minecraft_10min.pptx | Shorter 10-minute version of the presentation. |
+| Presentation_Script_Cognitive_NPCs_Minecraft_revised.docx | Speaking script matching the 26-slide deck: time per slide, on-screen title, what to say. |
+
+## claude-setup/  (Claude Code configuration for this project)
+| File | What it is |
+|------|------------|
+| SETUP.md | How to install: move `dot-claude` to the project root and rename it `.claude`, then the checks to run. |
+| dot-claude/settings.json | Two hooks: block edits to MCreator-generated files (and ask before touching your aibuilder.json); compile the Java code whenever Claude finishes a turn that changed it. |
+| dot-claude/settings.local.json | Points builds at MCreator's JDK and Gradle cache (personal paths). |
+| dot-claude/hooks/*.ps1 | The two hook scripts (PowerShell). |
+| dot-claude/skills/run-benchmark/SKILL.md | `/run-benchmark`: runs and summarises one condition of the research benchmark, using the proposal's Tables IV-VI. |
+
+`CLAUDE.md` in the project root is Claude Code's project notes (MCreator rules, build commands, file locations, research switches). Keep it in the root; Claude Code reads it from there.
+
+## Not moved (needed in the root)
+`.eclipse/ .gradle/ .mcreator/ build/ elements/ gradle/ run/ src/`, `aibuilder.mcreator`, `build.gradle`, `gradle.properties`,
+`gradlew`, `gradlew.bat`, `mcreator.gradle`, `settings.gradle`: the MCreator workspace and Gradle build. `run/` holds the
+test world and `run/config/aibuilder/` (your model settings, prompts, blueprint library, training data).

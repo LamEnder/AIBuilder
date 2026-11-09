@@ -1,0 +1,151 @@
+package net.mcreator.aibuilder.builder;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+
+import net.neoforged.fml.loading.FMLPaths;
+
+import net.mcreator.aibuilder.AibuilderMod;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * Plain JSON config stored at config/aibuilder/aibuilder.json. Reload in-game with /aibuild reload.
+ * Works with any OpenAI-compatible endpoint: Ollama, LM Studio, llama.cpp server, vLLM, OpenRouter, OpenAI...
+ */
+public class AIBuilderConfig {
+	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
+
+	// ---- model endpoint ----
+	/** Base URL of the OpenAI-compatible API, WITHOUT the trailing /chat/completions. */
+	public String baseUrl = "http://localhost:1234/v1";
+	/** API key (sent as "Authorization: Bearer ..."). Leave empty for local servers. */
+	public String apiKey = "";
+	/** Model id as the server lists it. Empty = use the first model loaded on the server (GET /models). */
+	public String model = "";
+	public double temperature = 0.2;
+	/** Max tokens per build answer. 0 = let the server decide (LM Studio: up to the loaded context length). */
+	public int maxTokens = 0;
+	public int timeoutSeconds = 300;
+	/** Sends response_format={"type":"json_object"}. LM Studio rejects this, so it is off by default; JSON is extracted from the reply either way. */
+	public boolean jsonMode = false;
+	/** Extra HTTP headers, e.g. {"HTTP-Referer": "...", "X-Title": "AIBuilder"} for OpenRouter. */
+	public Map<String, String> extraHeaders = new LinkedHashMap<>();
+
+	// ---- talking (uses the same OpenAI-compatible server as building) ----
+	/** Model for conversation. Empty = same as "model". A small fast model is fine here. */
+	public String talkModel = "";
+	public double talkTemperature = 0.7;
+	public int talkMaxTokens = 400;
+	/** How many previous messages (player + Jen) are sent along as memory. */
+	public int talkHistory = 12;
+	/** Players within this many blocks of Jen also see her replies. */
+	public int talkHearingRadius = 32;
+
+	// ---- design loop ----
+	/** How many times the model may repair a plan that fails validation or in-world redstone tests. */
+	public int maxRepairAttempts = 2;
+	/** Hard cap on blocks in a single plan (after expanding fills). */
+	public int maxBlocks = 30000;
+	/** Largest allowed size along any axis. */
+	public int maxSize = 96;
+
+	// ---- blueprint library ----
+	/** How many relevant library designs are shown to the model in full with each build request (0 = don't use the library). */
+	public int libraryExamples = 2;
+	/** Library designs bigger than this are only listed by name, not shown in full (keeps prompts small). */
+	public int libraryExampleMaxBlocks = 600;
+	/** Append every build that finished successfully (all tests passed) to config/aibuilder/training/verified_builds.jsonl. */
+	public boolean recordTrainingData = true;
+
+	// ---- building ----
+	/** Blocks Jen places per action. */
+	public int blocksPerAction = 1;
+	/** Ticks between actions (20 ticks = 1 second). */
+	public int ticksPerAction = 2;
+	/** How far (blocks) Jen can reach when placing. */
+	public double reach = 5.0;
+	/** Distance in front of the player where the structure's near edge starts. */
+	public int buildDistance = 3;
+	/** Clear (set to air) blocks inside the plan's bounding box (y >= 0) that the plan does not fill. */
+	public boolean clearBoundingBox = true;
+	/** Run the redstone tests the model provides after building, and repair on failure. */
+	public boolean runRedstoneTests = true;
+
+	// ---- interaction ----
+	/** Only one Jen may exist per world. Extra spawn eggs bring the existing Jen to you instead. */
+	public boolean singleJen = true;
+	/** Chat messages starting with this word (e.g. "Jen, build a tower") are sent to Jen. Empty disables. */
+	public String chatTrigger = "jen";
+	/** Only operators can use /aibuild. */
+	public boolean opOnly = false;
+	/** Save every prompt + model response under logs/aibuilder/ for debugging. */
+	public boolean logConversations = true;
+
+	private static AIBuilderConfig instance;
+
+	public static AIBuilderConfig get() {
+		if (instance == null)
+			reload();
+		return instance;
+	}
+
+	public static Path dir() {
+		Path config = FMLPaths.CONFIGDIR.get();
+		return (config != null ? config : Path.of("config")).resolve("aibuilder");
+	}
+
+	public static synchronized void reload() {
+		Path file = dir().resolve("aibuilder.json");
+		AIBuilderConfig cfg = new AIBuilderConfig();
+		try {
+			Files.createDirectories(dir());
+			if (Files.exists(file)) {
+				AIBuilderConfig loaded = GSON.fromJson(Files.readString(file, StandardCharsets.UTF_8), AIBuilderConfig.class);
+				if (loaded != null)
+					cfg = loaded;
+			}
+			// write back so new options appear in the file
+			Files.writeString(file, GSON.toJson(cfg), StandardCharsets.UTF_8);
+		} catch (Exception e) {
+			AibuilderMod.LOGGER.error("[AIBuilder] Could not read {}, using defaults", file, e);
+		}
+		if (cfg.extraHeaders == null)
+			cfg.extraHeaders = new LinkedHashMap<>();
+		instance = cfg;
+	}
+
+	/** Talk persona prompt: config/aibuilder/talk_prompt.md (created from the built-in default on first run). */
+	public static String talkPrompt() {
+		Path file = dir().resolve("talk_prompt.md");
+		try {
+			if (!Files.exists(file)) {
+				Files.createDirectories(dir());
+				Files.writeString(file, net.mcreator.aibuilder.builder.talk.TalkPrompt.DEFAULT, StandardCharsets.UTF_8);
+			}
+			return Files.readString(file, StandardCharsets.UTF_8);
+		} catch (IOException e) {
+			return net.mcreator.aibuilder.builder.talk.TalkPrompt.DEFAULT;
+		}
+	}
+
+	/** System prompt: config/aibuilder/system_prompt.md (created from the built-in default on first run). */
+	public static String systemPrompt() {
+		Path file = dir().resolve("system_prompt.md");
+		try {
+			if (!Files.exists(file)) {
+				Files.createDirectories(dir());
+				Files.writeString(file, SystemPrompt.DEFAULT, StandardCharsets.UTF_8);
+			}
+			return Files.readString(file, StandardCharsets.UTF_8);
+		} catch (IOException e) {
+			AibuilderMod.LOGGER.error("[AIBuilder] Could not read system prompt, using built-in default", e);
+			return SystemPrompt.DEFAULT;
+		}
+	}
+}

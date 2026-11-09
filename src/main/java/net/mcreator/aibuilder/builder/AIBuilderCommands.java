@@ -1,0 +1,180 @@
+package net.mcreator.aibuilder.builder;
+
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.suggestion.SuggestionProvider;
+
+import net.minecraft.ChatFormatting;
+import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
+import net.minecraft.core.BlockPos;
+
+import net.mcreator.aibuilder.builder.library.BlueprintLibrary;
+import net.mcreator.aibuilder.builder.library.BlueprintRecorder;
+import net.mcreator.aibuilder.builder.library.TrainingData;
+import net.mcreator.aibuilder.builder.plan.PlanValidator;
+
+import java.util.List;
+import java.util.function.Consumer;
+
+/**
+ * /aibuild &lt;description&gt;      design + build something in front of you
+ * /aibuild edit &lt;change&gt;      change the last build ("add a second floor")
+ * /aibuild talk &lt;message&gt;     talk to Jen (same LM Studio / OpenAI-compatible server)
+ * /aibuild library ...         blueprint library: list, info, build, learn, record, describe, export
+ * /aibuild undo | cancel | retest | status | come | follow | stay
+ * /aibuild reload               reload config/aibuilder/*.json + system_prompt.md (ops only)
+ */
+public final class AIBuilderCommands {
+	private AIBuilderCommands() {
+	}
+
+	public static boolean allowed(ServerPlayer player) {
+		return !AIBuilderConfig.get().opOnly || Commands.LEVEL_GAMEMASTERS.check(player.permissions());
+	}
+
+	public static void register(CommandDispatcher<CommandSourceStack> d) {
+		d.register(Commands.literal("aibuild").requires(src -> !AIBuilderConfig.get().opOnly || Commands.LEVEL_GAMEMASTERS.check(src.permissions()))
+				.then(Commands.literal("edit").then(Commands.argument("change", StringArgumentType.greedyString())
+						.executes(c -> player(c, p -> BuilderManager.requestEdit(p, StringArgumentType.getString(c, "change"))))))
+				.then(Commands.literal("talk").then(Commands.argument("message", StringArgumentType.greedyString())
+						.executes(c -> player(c, p -> net.mcreator.aibuilder.builder.talk.TalkManager.talk(p, StringArgumentType.getString(c, "message"))))))
+				.then(library())
+				.then(Commands.literal("undo").executes(c -> player(c, BuilderManager::undo)))
+				.then(Commands.literal("cancel").executes(c -> player(c, BuilderManager::cancel)))
+				.then(Commands.literal("retest").executes(c -> player(c, BuilderManager::retest)))
+				.then(Commands.literal("come").executes(c -> player(c, p -> BuilderManager.callJen(p, () -> BuilderManager.setFollow(p, true)))))
+				.then(Commands.literal("follow").executes(c -> player(c, p -> BuilderManager.setFollow(p, true))))
+				.then(Commands.literal("stay").executes(c -> player(c, p -> BuilderManager.setFollow(p, false))))
+				.then(Commands.literal("status").executes(c -> player(c, p -> BuilderManager.say(p, BuilderManager.status(p)))))
+				.then(Commands.literal("reload").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS)).executes(c -> {
+					AIBuilderConfig.reload();
+					AIBuilderConfig.systemPrompt();
+					AIBuilderConfig.talkPrompt();
+					net.mcreator.aibuilder.builder.llm.LlmClient.clearModelCache();
+					BlueprintLibrary.reload();
+					AIBuilderConfig cfg = AIBuilderConfig.get();
+					c.getSource().sendSuccess(() -> Component.literal("[AIBuilder] Reloaded. Model " + (cfg.model.isBlank() ? "(whatever is loaded)" : cfg.model) + " @ " + cfg.baseUrl), false);
+					return 1;
+				}))
+				.then(Commands.argument("description", StringArgumentType.greedyString())
+						.executes(c -> player(c, p -> BuilderManager.requestBuild(p, StringArgumentType.getString(c, "description")))))
+				.executes(c -> {
+					c.getSource().sendSuccess(() -> Component.literal("Usage: /aibuild <what to build>  |  /aibuild edit <change>  |  /aibuild talk <message>  |  /aibuild library ...  |  /aibuild undo|cancel|retest|status|come|follow|stay|reload"),
+							false);
+					return 1;
+				}));
+	}
+
+	private static final SuggestionProvider<CommandSourceStack> NAMES = (c, b) -> SharedSuggestionProvider.suggest(BlueprintLibrary.names(), b);
+	private static final SuggestionProvider<CommandSourceStack> ROTATIONS = (c, b) -> SharedSuggestionProvider.suggest(new String[]{"none", "right", "left", "180"}, b);
+
+	/**
+	 * /aibuild library list [filter]            - designs Jen knows (library folder + schematics folders)
+	 * /aibuild library info &lt;name&gt;
+	 * /aibuild library build &lt;name&gt; [none|right|left|180]
+	 * /aibuild library learn &lt;name&gt; &lt;from&gt; &lt;to&gt; [description] - teach: capture a working contraption + record its behaviour
+	 * /aibuild library record                    - record tests for the library design Jen just built (verifies imported schematics)
+	 * /aibuild library describe &lt;name&gt; &lt;text&gt;  - description/keywords used to find it for prompts
+	 * /aibuild library export                    - write training/library_dataset.jsonl for fine-tuning
+	 */
+	private static LiteralArgumentBuilder<CommandSourceStack> library() {
+		return Commands.literal("library")
+				.then(Commands.literal("list").executes(c -> list(c, "")).then(Commands.argument("filter", StringArgumentType.greedyString()).executes(c -> list(c, StringArgumentType.getString(c, "filter")))))
+				.then(Commands.literal("info").then(Commands.argument("name", StringArgumentType.word()).suggests(NAMES).executes(AIBuilderCommands::info)))
+				.then(Commands.literal("build").then(Commands.argument("name", StringArgumentType.word()).suggests(NAMES)
+						.executes(c -> player(c, p -> BuilderManager.buildBlueprint(p, StringArgumentType.getString(c, "name"), "none")))
+						.then(Commands.argument("rotate", StringArgumentType.word()).suggests(ROTATIONS)
+								.executes(c -> player(c, p -> BuilderManager.buildBlueprint(p, StringArgumentType.getString(c, "name"), StringArgumentType.getString(c, "rotate")))))))
+				.then(Commands.literal("learn").then(Commands.argument("name", StringArgumentType.word())
+						.then(Commands.argument("from", BlockPosArgument.blockPos()).then(Commands.argument("to", BlockPosArgument.blockPos())
+								.executes(c -> learn(c, ""))
+								.then(Commands.argument("description", StringArgumentType.greedyString()).executes(c -> learn(c, StringArgumentType.getString(c, "description"))))))))
+				.then(Commands.literal("record").executes(c -> player(c, BuilderManager::recordLastBlueprint)))
+				.then(Commands.literal("describe").then(Commands.argument("name", StringArgumentType.word()).suggests(NAMES)
+						.then(Commands.argument("text", StringArgumentType.greedyString()).executes(AIBuilderCommands::describe))))
+				.then(Commands.literal("export").executes(c -> {
+					try {
+						int n = TrainingData.exportLibrary();
+						c.getSource().sendSuccess(() -> Component.literal("[AIBuilder] Wrote " + n + " examples to " + BlueprintLibrary.trainingDir().resolve("library_dataset.jsonl")
+								+ " (designs without a description are skipped). Verified model builds are collected in verified_builds.jsonl."), false);
+					} catch (Exception e) {
+						c.getSource().sendFailure(Component.literal("[AIBuilder] Export failed: " + e.getMessage()));
+					}
+					return 1;
+				}));
+	}
+
+	private static int list(CommandContext<CommandSourceStack> c, String filter) {
+		var all = filter.isBlank() ? List.copyOf(BlueprintLibrary.all()) : BlueprintLibrary.search(filter, 50);
+		if (all.isEmpty()) {
+			c.getSource().sendSuccess(() -> Component.literal("[AIBuilder] No designs" + (filter.isBlank() ? " yet. Put .litematic/.schem/.schematic/.nbt files in " + BlueprintLibrary.dir()
+					+ " (or your schematics folder) and /aibuild reload, or teach one with /aibuild library learn." : " match \"" + filter + "\".")), false);
+			return 1;
+		}
+		c.getSource().sendSuccess(() -> Component.literal("[AIBuilder] " + all.size() + " design(s):").withStyle(ChatFormatting.GOLD), false);
+		for (BlueprintLibrary.Entry e : all)
+			c.getSource().sendSuccess(() -> Component.literal(" - ").append(Component.literal(e.name).withStyle(e.verified ? ChatFormatting.GREEN : ChatFormatting.WHITE))
+					.append(Component.literal((e.verified ? " [verified] " : " ") + (e.description.isBlank() ? "" : e.description)).withStyle(ChatFormatting.GRAY)), false);
+		return 1;
+	}
+
+	private static int info(CommandContext<CommandSourceStack> c) {
+		String name = StringArgumentType.getString(c, "name");
+		BlueprintLibrary.Entry e = BlueprintLibrary.get(name);
+		if (e == null) {
+			c.getSource().sendFailure(Component.literal("[AIBuilder] Unknown design " + name));
+			return 0;
+		}
+		String size;
+		try {
+			var p = e.plan();
+			size = p.sizeX() + "x" + p.sizeY() + "x" + p.sizeZ() + ", " + p.blocks.values().stream().filter(st -> !st.isAir()).count() + " blocks";
+		} catch (Exception ex) {
+			size = "unreadable: " + ex.getMessage();
+		}
+		String text = e.name + (e.verified ? " [verified]" : "") + "\n  " + size + "\n  inputs: " + e.inputs().stream().map(PlanValidator::str).toList() + ", tests: " + e.tests.size()
+				+ "\n  source: " + e.source + (e.author.isBlank() ? "" : " by " + e.author) + " (" + e.file.getFileName() + ")" + "\n  " + (e.description.isBlank() ? "no description - add one with /aibuild library describe" : e.description)
+				+ (e.warnings.isEmpty() ? "" : "\n  notes: " + String.join("; ", e.warnings));
+		c.getSource().sendSuccess(() -> Component.literal(text), false);
+		return 1;
+	}
+
+	private static int learn(CommandContext<CommandSourceStack> c, String description) throws CommandSyntaxException {
+		ServerPlayer p = c.getSource().getPlayerOrException();
+		String name = StringArgumentType.getString(c, "name");
+		BlockPos from = BlockPosArgument.getLoadedBlockPos(c, "from"), to = BlockPosArgument.getLoadedBlockPos(c, "to");
+		BlueprintRecorder.learn(p, name, from, to, description, msg -> BuilderManager.say(p, msg));
+		return 1;
+	}
+
+	private static int describe(CommandContext<CommandSourceStack> c) {
+		BlueprintLibrary.Entry e = BlueprintLibrary.get(StringArgumentType.getString(c, "name"));
+		if (e == null) {
+			c.getSource().sendFailure(Component.literal("[AIBuilder] Unknown design"));
+			return 0;
+		}
+		e.description = StringArgumentType.getString(c, "text");
+		try {
+			BlueprintLibrary.saveMeta(e);
+			c.getSource().sendSuccess(() -> Component.literal("[AIBuilder] Saved description of " + e.name), false);
+		} catch (Exception ex) {
+			c.getSource().sendFailure(Component.literal("[AIBuilder] Could not save: " + ex.getMessage()));
+		}
+		return 1;
+	}
+
+	private static int player(CommandContext<CommandSourceStack> c, Consumer<ServerPlayer> action) throws CommandSyntaxException {
+		action.accept(c.getSource().getPlayerOrException());
+		return 1;
+	}
+}

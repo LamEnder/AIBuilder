@@ -1,0 +1,40 @@
+# Gradle
+.gradle/
+build/
+out/
+!gradle/wrapper/gradle-wrapper.jar
+
+# MCreator local workspace state (caches, thumbnails, backups, history)
+.mcreator/
+
+# IDEs
+.eclipse/
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.project
+.classpath
+bin/
+
+# Minecraft dev run: ignore everything except Jen's config, prompts, library and training data
+run/*
+!run/config/
+run/config/*
+!run/config/aibuilder/
+
+# Claude Code personal settings (machine-specific paths)
+.claude/settings.local.json
+
+# OS
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Office lock files
+~$*
+
+# Claude Code hook runtime state
+.claude/hooks/.state/

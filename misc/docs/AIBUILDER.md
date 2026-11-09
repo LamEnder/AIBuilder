@@ -1,0 +1,91 @@
+# AIBuilder: Jen, the AI builder bot
+
+Describe a structure or a redstone contraption. A language model designs it as a JSON build plan, and Jen walks over and places it block by block. For redstone builds she then **tests the contraption in the real world**: she flips the levers, presses the buttons, waits the right number of ticks and reads the block states. If something fails, she sends the failure report back to the model, gets a fixed design and rebuilds it.
+
+## 1. Set up a model
+
+Any OpenAI-compatible server works. The easiest option is **Ollama** on the same PC:
+
+```
+ollama pull qwen2.5-coder:14b      # or a bigger model if your GPU allows
+ollama serve                       # listens on http://localhost:11434
+```
+
+Run the game once. That creates `run/config/aibuilder/aibuilder.json` (in a normal install it's `.minecraft/config/aibuilder/`):
+
+| key | meaning |
+|---|---|
+| `baseUrl` | `http://localhost:11434/v1` (Ollama), `http://localhost:1234/v1` (LM Studio), `https://openrouter.ai/api/v1`, `https://api.openai.com/v1` ... |
+| `apiKey` | for cloud providers; leave empty for local servers |
+| `model` | model name as your server knows it |
+| `jsonMode` | sends `response_format: json_object`; set `false` if your server rejects it |
+| `maxRepairAttempts` | how many fix rounds after validation errors or failed redstone tests (default 2) |
+| `blocksPerAction` / `ticksPerAction` | build speed (default 1 block every 2 ticks = 10 blocks/s) |
+| `runRedstoneTests` | run the model's tests after building |
+| `chatTrigger` | chat word that addresses Jen (default `jen`) |
+| `opOnly` | restrict `/aibuild` to operators |
+
+The model's instructions are in `config/aibuilder/system_prompt.md`. Edit that file to tune behaviour, then run `/aibuild reload` (no recompiling needed). Every request and answer is logged under `logs/aibuilder/`.
+
+**Model quality matters a lot for redstone.** Small local models (7–14B) handle houses fine but often fail at redstone, even with the test-and-repair loop. Larger models (30B+ local, or a strong cloud model) do much better.
+
+## 2. Use it
+
+- Spawn Jen with the spawn egg and right-click her to make her yours. Or just run `/aibuild ...`: she claims or summons herself next to you.
+- `/aibuild a cozy spruce cabin with a porch`, or in chat: `jen, build a 2x2 piston door with a lever`
+- `/aibuild edit add a second floor` (or `jen, change the roof to dark oak`) rebuilds the last structure in place
+- `/aibuild undo`, `cancel`, `retest`, `status`, `follow`, `stay`, `reload`
+- Right-click Jen to toggle follow / stay.
+
+The structure is placed 3 blocks in front of you, facing you, with its floor at your feet level.
+
+## 3. Blueprint library and training (redstone)
+
+Redstone is where models struggle most, so Jen has a **library of designs that are known to work**. The model is shown the relevant ones and can place them as modules instead of inventing every gate.
+
+**Adding designs**
+- **Import schematics:** drop `.litematic` (Litematica), `.schem` (WorldEdit/Sponge v1–3), `.schematic` (legacy MCEdit, pre-1.13) or vanilla structure `.nbt` files into `config/aibuilder/library/`, then run `/aibuild reload`. Jen also reads your Litematica `schematics/` folder and `config/worldedit/schematics/` without changing them. Block names from older versions are upgraded automatically. Chest and dispenser contents aren't imported.
+- **Teach by demonstration:** build a working contraption with every lever off, stand on its front side, and run
+  `/aibuild library learn <name> <from> <to> [description]`.
+  Jen copies the region, then flips every lever and presses every button and records what changes (pistons, lamps, doors, dispensers, moved blocks). Those recordings become the design's **tests**, which makes it **verified**.
+- **Verify an imported schematic:** `/aibuild library build <name>`, wait for Jen to finish, then `/aibuild library record`.
+
+**Using designs**
+- `/aibuild library list [filter]`, `info <name>`, `describe <name> <text>`. Good descriptions and keywords are how designs get matched to prompts.
+- `/aibuild library build <name> [none|right|left|180]` builds a design exactly, with no model involved, then runs its tests.
+- Every `/aibuild <prompt>` request includes the catalogue plus the full plans of the 2 most relevant small designs (`libraryExamples`, `libraryExampleMaxBlocks`). The model can place one with `{"op":"module","name":"...","origin":[x,y,z],"rotate":"clockwise_90"}`, and that module's tests are added to the plan automatically.
+
+**Training data for fine-tuning**
+- `config/aibuilder/training/verified_builds.jsonl` collects every model build that worked (all tests passed), automatically.
+- `/aibuild library export` writes `training/library_dataset.jsonl`: one example per described design.
+- Both use the standard chat JSONL format (`{"messages":[system, user, assistant]}`), which works with Unsloth, Axolotl, MLX-LM or the OpenAI fine-tuning API. Fine-tune a model on it, load the result in LM Studio, and Jen's designs should improve. The more designs you teach and verify, the better the data.
+
+## 4. How it works (code in `src/main/java/net/mcreator/aibuilder/builder/`)
+
+```
+prompt ─► LlmClient (OpenAI-compatible) ─► PlanParser ─► PlanValidator ──errors──► repair prompt ─┐
+                                              ▲                                                  │
+                                              └──────────────────────────────────────────────────┘
+          ok ─► PlanTransform (rotate to face player) ─► BuildJob (ordered placements, undo snapshot)
+             ─► JenBuildGoal (Jen walks + places) ─► RedstoneTester (levers/buttons/ticks/state checks)
+                                                         └─ failures + observed states ─► repair prompt ─► rebuild
+```
+
+- **Plan format** (`SystemPrompt.java`): ops `fill`, `hollow`, `walls`, `set`, `blocks`, and `layers` (a character grid, exact for redstone), plus `tests`. Coordinates use a fixed frame (+x east, +z south, front = south), so the model can use real direction names. The mod rotates everything to face the player.
+- **Validator** catches the usual reasons redstone breaks: dust, repeaters or comparators without a solid block under them; torches, levers and buttons attached to nothing; tests pointing at the wrong block. It also rejects unknown blocks and invalid states.
+- **Placement order** works like a careful human builder: clear the area, place full blocks bottom-up, then partial blocks, then wiring and power sources, then pistons, observers and dispensers, and fluids last. Doors, beds and tall plants get both halves automatically.
+- **Redstone facts in the prompt were checked against the 26.1.2 source**, for example: a repeater's `facing` is its input side, an observer's `facing` is the side it watches, and a wall torch's `facing` points away from its wall.
+
+## 5. MCreator notes
+
+- The **Jen** element is still a normal MCreator living entity: Creature type, no natural spawning, no attack. You can change her model, texture or health in MCreator as usual.
+- All builder logic lives in the `builder` package and is attached at runtime (`AIBuilderEvents`). MCreator does not generate or overwrite those files, so you can regenerate code safely.
+- Don't add attack AI back to Jen in MCreator; it would compete with the build goal.
+
+## 6. Ideas for next steps
+
+- A starter pack of taught designs: T flip-flop, pulse extender, 2x2 piston door, item sorter, clocks.
+- Import chest and dispenser contents (needed for item sorters).
+- A ghost preview with a confirm button before building.
+- Survival mode: Jen takes blocks from a linked chest.
+- Feed the model the terrain around the site (slopes, water) so it can adapt foundations.

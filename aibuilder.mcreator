@@ -1,0 +1,60 @@
+{
+  "mod_elements": [
+    {
+      "name": "Jen",
+      "type": "livingentity",
+      "compiles": true,
+      "locked_code": true,
+      "registry_name": "jen",
+      "metadata": {
+        "files": [
+          "src/main/java/net/mcreator/aibuilder/client/renderer/JenRenderer.java",
+          "src/main/java/net/mcreator/aibuilder/entity/JenEntity.java",
+          "src/main/resources/assets/aibuilder/items/jen_spawn_egg.json",
+          "src/main/resources/assets/aibuilder/models/item/jen_spawn_egg.json"
+        ]
+      }
+    }
+  ],
+  "variable_elements": [],
+  "sound_elements": [],
+  "tag_elements": {},
+  "tab_element_order": {},
+  "language_map": {
+    "en_us": {
+      "item.aibuilder.jen_spawn_egg": "Jen Spawn Egg",
+      "entity.aibuilder.jen": "Jen"
+    }
+  },
+  "metadata": {
+    "files": [
+      "src/main/java/net/mcreator/aibuilder/init/AibuilderModItems.java",
+      "src/main/java/net/mcreator/aibuilder/init/AibuilderModEntityRenderers.java",
+      "src/main/java/net/mcreator/aibuilder/init/AibuilderModEntities.java",
+      "src/main/resources/META-INF/neoforge.mods.toml",
+      "src/main/resources/pack.mcmeta",
+      "src/main/java/net/mcreator/aibuilder/init/AibuilderModTabs.java",
+      "src/main/java/net/mcreator/aibuilder/AibuilderMod.java"
+    ]
+  },
+  "foldersRoot": {
+    "name": "~",
+    "children": []
+  },
+  "workspaceSettings": {
+    "modid": "aibuilder",
+    "modName": "AIBuilder",
+    "version": "1.0.0",
+    "author": "MCreator",
+    "websiteURL": "https://mcreator.net",
+    "license": "Not specified",
+    "serverSideOnly": false,
+    "requiredMods": [],
+    "dependencies": [],
+    "dependants": [],
+    "mcreatorDependencies": [],
+    "currentGenerator": "neoforge-26.1.2",
+    "modElementsPackage": "net.mcreator.aibuilder"
+  },
+  "mcreatorVersion": 202600233518
+}
