@@ -1,0 +1,24 @@
+{
+  "_comment": "FORMAT EXAMPLE ONLY, not the benchmark. Copy to tasks.json and replace with the team's 30 prompts (10 simple, 10 compound, 10 redstone). features and functional_spec are for the human raters; the harness only sends prompt.",
+  "tasks": [
+    {
+      "task_id": "EX-S01",
+      "tier": "simple",
+      "prompt": "example simple structure prompt",
+      "features": ["example feature 1", "example feature 2"]
+    },
+    {
+      "task_id": "EX-C01",
+      "tier": "compound",
+      "prompt": "example compound structure prompt",
+      "features": ["example feature 1"]
+    },
+    {
+      "task_id": "EX-R01",
+      "tier": "redstone",
+      "prompt": "example redstone prompt",
+      "features": ["example feature 1"],
+      "functional_spec": "example: flipping input X makes output Y change"
+    }
+  ]
+}

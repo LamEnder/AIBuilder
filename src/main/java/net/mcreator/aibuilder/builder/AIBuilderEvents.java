@@ -189,5 +189,6 @@ public final class AIBuilderEvents {
 	public static void onServerStopped(ServerStoppedEvent event) {
 		BuilderManager.clearAll();
 		TalkManager.clearAll();
+		net.mcreator.aibuilder.builder.bench.BenchmarkHarness.reset();
 	}
 }

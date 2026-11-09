@@ -18,6 +18,7 @@ import net.mcreator.aibuilder.builder.plan.PlanParser;
 import net.mcreator.aibuilder.builder.plan.PlanTransform;
 import net.mcreator.aibuilder.builder.plan.PlanValidator;
 import net.mcreator.aibuilder.builder.talk.TalkManager;
+import net.mcreator.aibuilder.builder.bench.RunTrace;
 import net.mcreator.aibuilder.builder.library.BlueprintLibrary;
 import net.mcreator.aibuilder.builder.library.TrainingData;
 import net.mcreator.aibuilder.entity.JenEntity;
@@ -65,6 +66,8 @@ public final class BuilderManager {
 		BlockPos anchorFeet = BlockPos.ZERO;
 		net.minecraft.core.Direction anchorFacing = net.minecraft.core.Direction.NORTH;
 		final Deque<LinkedHashMap<BlockPos, BlockState>> undo = new ArrayDeque<>();
+		/** Benchmark measurement for the current run (null outside the harness). Observes only. */
+		@Nullable RunTrace trace;
 
 		Session(UUID jenId, UUID ownerId) {
 			this.jenId = jenId;
@@ -85,6 +88,15 @@ public final class BuilderManager {
 
 		public UUID ownerId() {
 			return ownerId;
+		}
+
+		/** How many builds can be undone (the harness undoes only what its own run added). */
+		public int undoDepth() {
+			return undo.size();
+		}
+
+		public void setTrace(@Nullable RunTrace t) {
+			trace = t;
 		}
 	}
 
@@ -351,19 +363,24 @@ public final class BuilderManager {
 		s.state = State.THINKING;
 		int gen = s.generation;
 		List<Message> msgs = List.copyOf(s.conversation);
-		LlmClient.chat(msgs).whenComplete((answer, err) -> server.execute(() -> {
+		RunTrace trace = s.trace;
+		LlmClient.complete(msgs, LlmClient.Options.forBuilding().withTag(trace == null ? null : trace.runId)).whenComplete((call, err) -> server.execute(() -> {
 			if (s.generation != gen)
 				return; // cancelled meanwhile
 			ServerPlayer owner = owner(server, s);
 			if (err != null) {
 				s.state = State.IDLE;
 				Throwable cause = err.getCause() != null ? err.getCause() : err;
+				if (trace != null)
+					trace.callFailed(cause);
 				AibuilderMod.LOGGER.warn("[AIBuilder] model request failed", cause);
 				say(owner, "I couldn't reach the model: " + LlmClient.truncate(String.valueOf(cause.getMessage()), 300)
 						+ "  (is the LM Studio server running with a model loaded? See config/aibuilder/aibuilder.json, then /aibuild reload)");
 				return;
 			}
-			handleAnswer(server, jen, s, answer);
+			if (trace != null)
+				trace.call(call);
+			handleAnswer(server, jen, s, call.text());
 		}));
 	}
 
@@ -379,13 +396,19 @@ public final class BuilderManager {
 				throw new PlanParser.PlanException(v.errors());
 			warnings = v.warnings();
 		} catch (PlanParser.PlanException e) {
+			if (s.trace != null)
+				s.trace.planInvalid(e.problems);
 			repairOrGiveUp(server, jen, s, "Your plan has these problems:\n- " + String.join("\n- ", e.problems)
 					+ "\nFix every problem and return the COMPLETE corrected plan JSON.", e.problems.size() + " problem(s) in the plan, e.g. " + e.problems.get(0));
 			return;
 		} catch (LlmClient.LlmException e) {
+			if (s.trace != null)
+				s.trace.planInvalid(List.of(String.valueOf(e.getMessage())));
 			repairOrGiveUp(server, jen, s, "Your answer was not a JSON object. Answer with the plan JSON only.", e.getMessage());
 			return;
 		}
+		if (s.trace != null)
+			s.trace.planValid(plan.json);
 
 		ServerLevel level = (ServerLevel) jen.level();
 		// edits and repairs keep the previous origin so the structure does not jump around
@@ -407,13 +430,23 @@ public final class BuilderManager {
 	}
 
 	private static void repairOrGiveUp(MinecraftServer server, JenEntity jen, Session s, String feedback, String shortReason) {
+		repairOrGiveUp(server, jen, s, feedback, shortReason, false);
+	}
+
+	private static void repairOrGiveUp(MinecraftServer server, JenEntity jen, Session s, String feedback, String shortReason, boolean afterTests) {
 		ServerPlayer owner = owner(server, s);
 		if (s.repairsLeft-- > 0) {
+			if (s.trace != null)
+				s.trace.repair(afterTests);
 			say(owner, "Fixing my design: " + LlmClient.truncate(shortReason, 160));
 			compact(s.conversation);
 			s.conversation.add(Message.user(feedback));
 			ask(server, jen, s);
 		} else {
+			// measurement: keep the full list of problems that were left when repair ran out
+			AibuilderMod.LOGGER.warn("[AIBuilder] Repair attempts used up{}. Remaining problems:\n{}", s.trace == null ? "" : " (run " + s.trace.runId + ")", feedback);
+			if (s.trace != null)
+				s.trace.gaveUp(feedback);
 			s.state = State.IDLE;
 			TalkManager.note(s.jenId, "Could not design a valid plan: " + LlmClient.truncate(shortReason, 120));
 			say(owner, "Sorry, I couldn't make a working plan: " + LlmClient.truncate(shortReason, 240));
@@ -437,6 +470,8 @@ public final class BuilderManager {
 		if (job == null || server == null)
 			return;
 		job.settle((ServerLevel) jen.level());
+		if (s.trace != null)
+			s.trace.buildFinished(job.placedCount());
 		s.undo.push(job.originals());
 		while (s.undo.size() > 10)
 			s.undo.removeLast();
@@ -455,6 +490,9 @@ public final class BuilderManager {
 		int gen = s.generation;
 		RedstoneTester.run((ServerLevel) jen.level(), job, () -> s.generation == gen, report -> {
 			ServerPlayer o = owner(server, s);
+			if (s.trace != null)
+				s.trace.tests(report.passedCount(), report.results().size(),
+						report.results().stream().filter(r -> !r.passed()).map(r -> r.name() + ": " + String.join("; ", r.failures())).toList());
 			if (report.allPassed()) {
 				s.state = State.IDLE;
 				s.rebuildPending = false;
@@ -472,8 +510,12 @@ public final class BuilderManager {
 			if (s.repairsLeft > 0) {
 				s.rebuildPending = true;
 				s.state = State.THINKING;
-				repairOrGiveUp(server, jen, s, report.forModel() + "\nFind the design error, explain the fix in \"design\" and return the COMPLETE corrected plan JSON.", reason);
+				repairOrGiveUp(server, jen, s, report.forModel() + "\nFind the design error, explain the fix in \"design\" and return the COMPLETE corrected plan JSON.", reason, true);
 			} else {
+				// measurement: keep the failing tests that were left when repair ran out
+				AibuilderMod.LOGGER.warn("[AIBuilder] Repair attempts used up with failing redstone tests{}:\n{}", s.trace == null ? "" : " (run " + s.trace.runId + ")", report.forModel());
+				if (s.trace != null)
+					s.trace.gaveUp(report.forModel());
 				s.state = State.IDLE;
 				s.rebuildPending = false;
 				TalkManager.note(s.jenId, "Built " + job.plan.name + " but redstone tests still fail: " + LlmClient.truncate(reason, 120));

@@ -46,6 +46,14 @@ public class AIBuilderConfig {
 	public int talkHistory = 12;
 	/** Players within this many blocks of Jen also see her replies. */
 	public int talkHearingRadius = 32;
+	/** Research switch S4: send the [Game state] note (time, weather, biome, Jen's activity, nearby mobs, recent events) with each chat message. */
+	public boolean talkGameState = true;
+	/** Research switch S5: constrain chat replies with a JSON schema (LM Studio response_format json_schema) instead of prompt instructions only. */
+	public boolean talkSchemaOutput = false;
+
+	// ---- measurement ----
+	/** Random seed sent with every model request (-1 = don't send one). The benchmark harness sets it per run. */
+	public long seed = -1;
 
 	// ---- design loop ----
 	/** How many times the model may repair a plan that fails validation or in-world redstone tests. */
@@ -94,11 +102,39 @@ public class AIBuilderConfig {
 	public boolean logConversations = true;
 
 	private static AIBuilderConfig instance;
+	/** In-memory settings used by the benchmark harness for one condition. Never written to aibuilder.json. */
+	private static volatile AIBuilderConfig override;
 
 	public static AIBuilderConfig get() {
+		AIBuilderConfig o = override;
+		if (o != null)
+			return o;
 		if (instance == null)
 			reload();
 		return instance;
+	}
+
+	/** The user's own settings from aibuilder.json, ignoring any benchmark override. */
+	public static AIBuilderConfig file() {
+		if (instance == null)
+			reload();
+		return instance;
+	}
+
+	/** A detached copy, e.g. to change switches for a benchmark run without touching the file. */
+	public AIBuilderConfig copy() {
+		AIBuilderConfig c = GSON.fromJson(GSON.toJson(this), AIBuilderConfig.class);
+		if (c.extraHeaders == null)
+			c.extraHeaders = new LinkedHashMap<>();
+		return c;
+	}
+
+	public static void setOverride(AIBuilderConfig cfg) {
+		override = cfg;
+	}
+
+	public static void clearOverride() {
+		override = null;
 	}
 
 	public static Path dir() {

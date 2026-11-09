@@ -18,6 +18,9 @@ import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.core.BlockPos;
 
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+
+import net.mcreator.aibuilder.builder.bench.BenchmarkHarness;
 import net.mcreator.aibuilder.builder.library.BlueprintLibrary;
 import net.mcreator.aibuilder.builder.library.BlueprintRecorder;
 import net.mcreator.aibuilder.builder.library.TrainingData;
@@ -49,6 +52,7 @@ public final class AIBuilderCommands {
 				.then(Commands.literal("talk").then(Commands.argument("message", StringArgumentType.greedyString())
 						.executes(c -> player(c, p -> net.mcreator.aibuilder.builder.talk.TalkManager.talk(p, StringArgumentType.getString(c, "message"))))))
 				.then(library())
+				.then(bench())
 				.then(Commands.literal("undo").executes(c -> player(c, BuilderManager::undo)))
 				.then(Commands.literal("cancel").executes(c -> player(c, BuilderManager::cancel)))
 				.then(Commands.literal("retest").executes(c -> player(c, BuilderManager::retest)))
@@ -112,6 +116,42 @@ public final class AIBuilderCommands {
 					}
 					return 1;
 				}));
+	}
+
+	private static final SuggestionProvider<CommandSourceStack> EXPERIMENTS = (c, b) -> SharedSuggestionProvider.suggest(BenchmarkHarness.EXPERIMENTS.keySet(), b);
+	private static final SuggestionProvider<CommandSourceStack> CONDITIONS = (c, b) -> {
+		var exp = BenchmarkHarness.EXPERIMENTS.get(StringArgumentType.getString(c, "experiment"));
+		return SharedSuggestionProvider.suggest(exp == null ? List.of() : exp.conditions().keySet(), b);
+	};
+
+	/**
+	 * Research benchmark harness (ops only), see benchmark/README.md:
+	 * /aibuild bench setstart                                  - the fixed start position for every build run
+	 * /aibuild bench check                                     - what the harness finds (tasks, utterances, start, model)
+	 * /aibuild bench run &lt;experiment&gt; &lt;condition&gt; [repeats] [model] - run (or resume) one condition
+	 * /aibuild bench status | stop
+	 */
+	private static LiteralArgumentBuilder<CommandSourceStack> bench() {
+		return Commands.literal("bench").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+				.then(Commands.literal("setstart").executes(c -> player(c, p -> BenchmarkHarness.setStart(p, msg -> bench(p, msg)))))
+				.then(Commands.literal("check").executes(c -> player(c, p -> BenchmarkHarness.check(msg -> bench(p, msg)))))
+				.then(Commands.literal("status").executes(c -> player(c, p -> BenchmarkHarness.status(msg -> bench(p, msg)))))
+				.then(Commands.literal("stop").executes(c -> player(c, p -> BenchmarkHarness.stop(msg -> bench(p, msg)))))
+				.then(Commands.literal("run").then(Commands.argument("experiment", StringArgumentType.word()).suggests(EXPERIMENTS)
+						.then(Commands.argument("condition", StringArgumentType.word()).suggests(CONDITIONS)
+								.executes(c -> benchRun(c, 3, null))
+								.then(Commands.argument("repeats", IntegerArgumentType.integer(1, 10))
+										.executes(c -> benchRun(c, IntegerArgumentType.getInteger(c, "repeats"), null))
+										.then(Commands.argument("model", StringArgumentType.greedyString())
+												.executes(c -> benchRun(c, IntegerArgumentType.getInteger(c, "repeats"), StringArgumentType.getString(c, "model"))))))));
+	}
+
+	private static int benchRun(CommandContext<CommandSourceStack> c, int repeats, String model) throws CommandSyntaxException {
+		return player(c, p -> BenchmarkHarness.start(p, StringArgumentType.getString(c, "experiment"), StringArgumentType.getString(c, "condition"), repeats, model, msg -> bench(p, msg)));
+	}
+
+	private static void bench(ServerPlayer p, String msg) {
+		p.sendSystemMessage(Component.literal("[Bench] " + msg).withStyle(ChatFormatting.AQUA));
 	}
 
 	private static int list(CommandContext<CommandSourceStack> c, String filter) {

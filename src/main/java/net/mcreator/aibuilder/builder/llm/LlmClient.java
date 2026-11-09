@@ -8,6 +8,8 @@ import com.google.gson.JsonParser;
 import net.mcreator.aibuilder.AibuilderMod;
 import net.mcreator.aibuilder.builder.AIBuilderConfig;
 
+import org.jspecify.annotations.Nullable;
+
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -44,16 +46,36 @@ public final class LlmClient {
 	private LlmClient() {
 	}
 
-	/** Per-request settings; {@link #forBuilding()} and {@link #forTalking()} read them from the config. */
-	public record Options(String model, double temperature, int maxTokens, boolean jsonMode) {
+	/**
+	 * Per-request settings; {@link #forBuilding()} and {@link #forTalking()} read them from the config.
+	 * {@code jsonSchema}: if set, sent as response_format json_schema (research switch S5).
+	 * {@code kind}: "build" or "talk", for the call log. {@code tag}: optional run id, added to the log file names.
+	 */
+	public record Options(String model, double temperature, int maxTokens, boolean jsonMode, @Nullable JsonObject jsonSchema, String kind, @Nullable String tag) {
 		public static Options forBuilding() {
 			AIBuilderConfig c = AIBuilderConfig.get();
-			return new Options(c.model, c.temperature, c.maxTokens, c.jsonMode);
+			return new Options(c.model, c.temperature, c.maxTokens, c.jsonMode, null, "build", null);
 		}
 
 		public static Options forTalking() {
 			AIBuilderConfig c = AIBuilderConfig.get();
-			return new Options(c.talkModel == null || c.talkModel.isBlank() ? c.model : c.talkModel, c.talkTemperature, c.talkMaxTokens, false);
+			return new Options(c.talkModel == null || c.talkModel.isBlank() ? c.model : c.talkModel, c.talkTemperature, c.talkMaxTokens, false,
+					c.talkSchemaOutput ? net.mcreator.aibuilder.builder.talk.TalkManager.replySchema() : null, "talk", null);
+		}
+
+		public Options withTag(@Nullable String t) {
+			return new Options(model, temperature, maxTokens, jsonMode, jsonSchema, kind, t);
+		}
+	}
+
+	/**
+	 * One finished model call. Tokens are -1 when the server does not report usage; seed is -1 when none was sent.
+	 * Latency is measured from sending the chat request to receiving the full answer.
+	 */
+	public record Completion(String text, String model, long latencyMs, int tokensIn, int tokensOut, @Nullable String finishReason, long seed, @Nullable String logFile) {
+		/** The server stopped because it hit max_tokens / the context limit, so the answer is probably cut off. */
+		public boolean truncated() {
+			return "length".equals(finishReason);
 		}
 	}
 
@@ -62,6 +84,11 @@ public final class LlmClient {
 	}
 
 	public static CompletableFuture<String> chat(List<Message> messages, Options opt) {
+		return complete(messages, opt).thenApply(Completion::text);
+	}
+
+	/** Like {@link #chat} but also returns the call's model, latency and token usage. */
+	public static CompletableFuture<Completion> complete(List<Message> messages, Options opt) {
 		AIBuilderConfig cfg = AIBuilderConfig.get();
 		String base = cfg.baseUrl.replaceAll("/+$", "");
 		CompletableFuture<String> model = opt.model() == null || opt.model().isBlank() ? loadedModel(base) : CompletableFuture.completedFuture(opt.model());
@@ -106,15 +133,27 @@ public final class LlmClient {
 			req.header(h.getKey(), h.getValue());
 	}
 
-	private static CompletableFuture<String> send(List<Message> messages, Options opt, String model, String base) {
+	private static CompletableFuture<Completion> send(List<Message> messages, Options opt, String model, String base) {
 		AIBuilderConfig cfg = AIBuilderConfig.get();
+		long seed = cfg.seed;
 		JsonObject body = new JsonObject();
 		body.addProperty("model", model);
 		body.addProperty("temperature", opt.temperature());
 		if (opt.maxTokens() > 0)
 			body.addProperty("max_tokens", opt.maxTokens());
 		body.addProperty("stream", false);
-		if (opt.jsonMode()) {
+		if (seed >= 0)
+			body.addProperty("seed", seed);
+		if (opt.jsonSchema() != null) {
+			JsonObject schema = new JsonObject();
+			schema.addProperty("name", "jen_reply");
+			schema.addProperty("strict", true);
+			schema.add("schema", opt.jsonSchema());
+			JsonObject fmt = new JsonObject();
+			fmt.addProperty("type", "json_schema");
+			fmt.add("json_schema", schema);
+			body.add("response_format", fmt);
+		} else if (opt.jsonMode()) {
 			JsonObject fmt = new JsonObject();
 			fmt.addProperty("type", "json_object");
 			body.add("response_format", fmt);
@@ -134,21 +173,82 @@ public final class LlmClient {
 		authorize(req);
 
 		final List<Message> logged = new ArrayList<>(messages);
-		return HTTP.sendAsync(req.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)).thenApply(resp -> {
+		final long start = System.nanoTime();
+		CompletableFuture<Completion> result = HTTP.sendAsync(req.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)).thenApply(resp -> {
+			long latencyMs = (System.nanoTime() - start) / 1_000_000L;
 			if (resp.statusCode() / 100 != 2)
 				throw new LlmException("HTTP " + resp.statusCode() + " from " + url + ": " + truncate(resp.body(), 400));
 			JsonObject json = JsonParser.parseString(resp.body()).getAsJsonObject();
 			JsonArray choices = json.getAsJsonArray("choices");
 			if (choices == null || choices.isEmpty())
 				throw new LlmException("No choices in response: " + truncate(resp.body(), 400));
-			JsonObject msg = choices.get(0).getAsJsonObject().getAsJsonObject("message");
+			JsonObject choice = choices.get(0).getAsJsonObject();
+			String finish = choice.has("finish_reason") && choice.get("finish_reason").isJsonPrimitive() ? choice.get("finish_reason").getAsString() : null;
+			String reported = json.has("model") && json.get("model").isJsonPrimitive() ? json.get("model").getAsString() : model;
+			int tokensIn = -1, tokensOut = -1;
+			if (json.has("usage") && json.get("usage").isJsonObject()) {
+				JsonObject u = json.getAsJsonObject("usage");
+				tokensIn = intOr(u, "prompt_tokens", -1);
+				tokensOut = intOr(u, "completion_tokens", -1);
+			}
+			JsonObject msg = choice.getAsJsonObject("message");
 			JsonElement content = msg == null ? null : msg.get("content");
 			if (content == null || content.isJsonNull())
-				throw new LlmException("Empty message content (is maxTokens too small for a reasoning model?)");
+				throw new EmptyAnswerException("Empty message content (is maxTokens too small for a reasoning model?)", latencyMs, reported, tokensIn, tokensOut, finish);
 			String text = content.getAsString();
-			log(logged, text);
-			return text;
+			String file = log(logged, text, opt, reported, latencyMs, tokensIn, tokensOut, finish, seed);
+			Completion c = new Completion(text, reported, latencyMs, tokensIn, tokensOut, finish, seed, file);
+			logCall(opt, model, c, "ok", "");
+			return c;
 		});
+		return result.whenComplete((c, err) -> {
+			if (err == null)
+				return;
+			Throwable cause = err instanceof java.util.concurrent.CompletionException && err.getCause() != null ? err.getCause() : err;
+			long latencyMs = cause instanceof EmptyAnswerException e ? e.latencyMs : (System.nanoTime() - start) / 1_000_000L;
+			String reported = cause instanceof EmptyAnswerException e ? e.model : model;
+			int in = cause instanceof EmptyAnswerException e ? e.tokensIn : -1;
+			int out = cause instanceof EmptyAnswerException e ? e.tokensOut : -1;
+			String finish = cause instanceof EmptyAnswerException e ? e.finishReason : null;
+			logCall(opt, model, new Completion("", reported, latencyMs, in, out, finish, seed, null), "error", cause.getClass().getSimpleName() + ": " + cause.getMessage());
+		});
+	}
+
+	private static int intOr(JsonObject o, String key, int fallback) {
+		try {
+			return o.has(key) && o.get(key).isJsonPrimitive() ? o.get(key).getAsInt() : fallback;
+		} catch (Exception e) {
+			return fallback;
+		}
+	}
+
+	private static final String CALLS_HEADER = "timestamp,kind,tag,model_requested,model_reported,status,latency_ms,tokens_in,tokens_out,finish_reason,seed,log_file,error\n";
+
+	/** One row per model call in logs/aibuilder/calls.csv (latency, model name, tokens), whether or not conversation logging is on. */
+	private static synchronized void logCall(Options opt, String requested, Completion c, String status, String error) {
+		try {
+			Path dir = Path.of("logs", "aibuilder");
+			Files.createDirectories(dir);
+			Path file = dir.resolve("calls.csv");
+			if (!Files.exists(file))
+				Files.writeString(file, CALLS_HEADER, StandardCharsets.UTF_8);
+			String row = String.join(",", csv(LocalDateTime.now().toString()), csv(opt.kind()), csv(opt.tag()), csv(requested), csv(c.model()), csv(status), String.valueOf(c.latencyMs()),
+					c.tokensIn() < 0 ? "" : String.valueOf(c.tokensIn()), c.tokensOut() < 0 ? "" : String.valueOf(c.tokensOut()), csv(c.finishReason()),
+					c.seed() < 0 ? "" : String.valueOf(c.seed()), csv(c.logFile()), csv(truncate(error, 300))) + "\n";
+			Files.writeString(file, row, StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.APPEND);
+		} catch (Exception e) {
+			AibuilderMod.LOGGER.warn("[AIBuilder] Could not write calls.csv", e);
+		}
+	}
+
+	/** Quotes a CSV field if needed. Null becomes empty. */
+	public static String csv(@Nullable Object v) {
+		if (v == null)
+			return "";
+		String s = String.valueOf(v);
+		if (s.contains(",") || s.contains("\"") || s.contains("\n") || s.contains("\r"))
+			return "\"" + s.replace("\"", "\"\"") + "\"";
+		return s;
 	}
 
 	/** Pulls the JSON object out of a model answer: strips <think> blocks, code fences and surrounding prose. */
@@ -161,9 +261,10 @@ public final class LlmClient {
 		return t.substring(start, end + 1);
 	}
 
-	private static void log(List<Message> messages, String answer) {
+	/** Writes logs/aibuilder/&lt;time&gt;[-&lt;tag&gt;].md and returns its file name (null if logging is off or failed). */
+	private static @Nullable String log(List<Message> messages, String answer, Options opt, String model, long latencyMs, int tokensIn, int tokensOut, @Nullable String finish, long seed) {
 		if (!AIBuilderConfig.get().logConversations)
-			return;
+			return null;
 		try {
 			Path dir = Path.of("logs", "aibuilder");
 			Files.createDirectories(dir);
@@ -173,11 +274,18 @@ public final class LlmClient {
 					continue; // the system prompt is in config/aibuilder/system_prompt.md
 				sb.append("## ").append(m.role()).append("\n").append(m.content()).append("\n\n");
 			}
-			sb.append("## response\n").append(answer).append("\n");
-			String name = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS")) + ".md";
+			sb.append("## response\n").append(answer).append("\n\n");
+			sb.append("## metrics\n").append("kind: ").append(opt.kind()).append("\nrun: ").append(opt.tag() == null ? "" : opt.tag()).append("\nmodel: ").append(model)
+					.append("\nlatency_ms: ").append(latencyMs).append("\ntokens_in: ").append(tokensIn < 0 ? "not reported" : tokensIn).append("\ntokens_out: ")
+					.append(tokensOut < 0 ? "not reported" : tokensOut).append("\nfinish_reason: ").append(finish == null ? "not reported" : finish).append("\nseed: ")
+					.append(seed < 0 ? "none" : seed).append("\njson_schema: ").append(opt.jsonSchema() != null).append("\n");
+			String tag = opt.tag() == null ? "" : "-" + opt.tag().replaceAll("[^A-Za-z0-9._-]", "_");
+			String name = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS")) + tag + ".md";
 			Files.writeString(dir.resolve(name), sb.toString(), StandardCharsets.UTF_8);
+			return name;
 		} catch (Exception e) {
 			AibuilderMod.LOGGER.warn("[AIBuilder] Could not write conversation log", e);
+			return null;
 		}
 	}
 
@@ -190,6 +298,23 @@ public final class LlmClient {
 	public static class LlmException extends RuntimeException {
 		public LlmException(String msg) {
 			super(msg);
+		}
+	}
+
+	/** The server answered but with no content. Counted as a failure of the run (not of the infrastructure). */
+	public static class EmptyAnswerException extends LlmException {
+		final long latencyMs;
+		final String model;
+		final int tokensIn, tokensOut;
+		final @Nullable String finishReason;
+
+		EmptyAnswerException(String msg, long latencyMs, String model, int tokensIn, int tokensOut, @Nullable String finishReason) {
+			super(msg);
+			this.latencyMs = latencyMs;
+			this.model = model;
+			this.tokensIn = tokensIn;
+			this.tokensOut = tokensOut;
+			this.finishReason = finishReason;
 		}
 	}
 }

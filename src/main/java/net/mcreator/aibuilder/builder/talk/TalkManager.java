@@ -111,17 +111,85 @@ public final class TalkManager {
 
 	// ------------------------------------------------------------------ request
 
-	/** The player's words plus the current game state and recent events. */
+	/** The player's words plus the current game state and recent events (unless switch S4, talkGameState, is off). */
 	static String userMessage(ServerPlayer player, JenEntity jen, String message) {
+		return userMessage(player, jen, message, true);
+	}
+
+	/** {@code consumeEvents}: false leaves the pending [Events] in place (benchmark calls must not eat them). */
+	static String userMessage(ServerPlayer player, JenEntity jen, String message, boolean consumeEvents) {
 		StringBuilder sb = new StringBuilder();
-		sb.append(player.getName().getString()).append(" says: ").append(message).append("\n\n[Game state]\n").append(context(player, jen));
+		sb.append(player.getName().getString()).append(" says: ").append(message);
+		List<String> fb = consumeEvents ? FEEDBACK.remove(jen.getUUID()) : FEEDBACK.get(jen.getUUID());
+		if (!AIBuilderConfig.get().talkGameState)
+			return sb.toString();
+		sb.append("\n\n[Game state]\n").append(context(player, jen));
 		List<String> t = targets(player, jen);
 		if (t.size() > 1)
 			sb.append("\nNearby / known: ").append(String.join(", ", t.subList(1, t.size())));
-		List<String> fb = FEEDBACK.remove(jen.getUUID());
 		if (fb != null && !fb.isEmpty())
 			sb.append("\n[Events since last message]\n- ").append(String.join("\n- ", fb));
 		return sb.toString();
+	}
+
+	// ------------------------------------------------------------------ research: output constraint (S5) and evaluation
+
+	/** Jen's eight talk actions, in the order of the talk prompt. */
+	public static final List<String> ACTIONS = List.of("none", "follow", "stay", "come", "stop", "undo", "build", "edit");
+
+	/** JSON schema for a talk reply: {"reply": string, "action": one of {@link #ACTIONS}, "prompt": string}. Used when talkSchemaOutput (S5) is on. */
+	public static JsonObject replySchema() {
+		JsonObject str = new JsonObject();
+		str.addProperty("type", "string");
+		JsonObject action = new JsonObject();
+		action.addProperty("type", "string");
+		JsonArray values = new JsonArray();
+		ACTIONS.forEach(values::add);
+		action.add("enum", values);
+		JsonObject props = new JsonObject();
+		props.add("reply", str);
+		props.add("action", action);
+		props.add("prompt", str.deepCopy());
+		JsonArray required = new JsonArray();
+		required.add("reply");
+		required.add("action");
+		required.add("prompt");
+		JsonObject schema = new JsonObject();
+		schema.addProperty("type", "object");
+		schema.add("properties", props);
+		schema.add("required", required);
+		schema.addProperty("additionalProperties", false);
+		return schema;
+	}
+
+	/**
+	 * Strict format check for the command experiments: the answer contains a JSON object with a string "reply"
+	 * and an "action" that is exactly one of Jen's eight actions. (Jen herself parses more leniently.)
+	 */
+	public static boolean formatValid(String raw) {
+		JsonObject o = asObject(raw);
+		if (o == null || !o.has("reply") || !o.get("reply").isJsonPrimitive() || !o.has("action") || !o.get("action").isJsonPrimitive())
+			return false;
+		return ACTIONS.contains(o.get("action").getAsString());
+	}
+
+	/**
+	 * One benchmark turn: what Jen would answer to {@code utterance} right now, without speaking, acting,
+	 * touching her chat history or consuming pending events. Each call starts with an empty history.
+	 * {@code actionPred} is the reply's action if the format is valid, otherwise "none" (proposal 3.3.7).
+	 */
+	public record Evaluation(LlmClient.Completion call, Reply reply, boolean formatValid, String actionPred, String actionLenient) {
+	}
+
+	public static java.util.concurrent.CompletableFuture<Evaluation> evaluate(ServerPlayer player, JenEntity jen, String utterance, @Nullable String tag) {
+		List<Message> msgs = List.of(Message.system(AIBuilderConfig.talkPrompt()), Message.user(userMessage(player, jen, utterance, false)));
+		return LlmClient.complete(msgs, LlmClient.Options.forTalking().withTag(tag)).thenApply(c -> {
+			Reply r = parseReply(c.text());
+			boolean valid = formatValid(c.text());
+			String lenient = r.action() == null ? "none" : r.action();
+			String pred = valid ? asObject(c.text()).get("action").getAsString() : "none";
+			return new Evaluation(c, r, valid, pred, lenient);
+		});
 	}
 
 

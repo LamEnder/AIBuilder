@@ -92,16 +92,18 @@ truth. Experimental switches:
 | S1 | repair loop | `maxRepairAttempts`: 2 = on, 0 = off |
 | S2 | in-world redstone tests | `runRedstoneTests` |
 | S3 | library examples | `libraryExamples`: 2 = on, 0 = off |
-| S4 | game-state context in talk | to be added as a config flag |
-| S5 | JSON-schema-constrained talk output | to be added as a config flag |
+| S4 | game-state context in talk | `talkGameState` (default true) |
+| S5 | JSON-schema-constrained talk output | `talkSchemaOutput` (default false) |
 
-- Measurement code still to add:
-  - the benchmark harness and a CSV run logger (fields: Table V of the proposal)
-  - logging of latency, model name and tokens for every call
-  - a fixed seed
-  - logging of the remaining errors when repair runs out
-  - the S4 and S5 flags
-  - fixed camera positions for screenshots
+- Measurement code (Week 1) is in `builder/bench/`, documented in `benchmark/README.md`:
+  - harness: `/aibuild bench setstart|check|run|status|stop` (ops only); switches are set in memory via
+    `AIBuilderConfig.setOverride`, never written to aibuilder.json
+  - CSV run logger: `benchmark/data/<experiment>.csv` (Table V fields), final plans in `benchmark/data/plans/`
+  - latency, model and tokens for every call: `run/logs/aibuilder/calls.csv` and `## metrics` in each .md log
+  - seed: config `seed` (-1 = not sent); the harness uses 1000 + repeat
+  - remaining errors when repair runs out: `latest.log` and the `remaining_errors` column
+- Still to add: fixed camera positions for screenshots, `benchmark/analyze.py`. The team writes
+  `benchmark/tasks.json` and `benchmark/utterances.csv`; the `.example` files only show the format.
 - Once data collection starts, the version is frozen: only measurement code may change, never Jen's
   behaviour.
 - `/run-benchmark` runs and summarises a condition. Never invent or estimate results. Fidelity and

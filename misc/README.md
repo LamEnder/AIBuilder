@@ -3,6 +3,9 @@
 Moved out of the project root on 21 Oct 2026. Nothing here is needed by MCreator or Gradle to build the mod;
 you can open, move or delete any of it safely.
 
+## HANDOFF.md
+State of the project on 9 Nov 2026: work in progress, open items, decisions made, things not to do. Read this first in a new session.
+
 ## docs/
 | File | What it is |
 |------|------------|

@@ -1,0 +1,3 @@
+utterance_id,text,label,category,exp3b
+EX-U01,"example utterance, quoted because it has a comma",none,example,1
+EX-U02,example utterance,follow,example,0
