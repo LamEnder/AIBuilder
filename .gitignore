@@ -38,3 +38,6 @@ desktop.ini
 
 # Claude Code hook runtime state
 .claude/hooks/.state/
+
+# Jen's model settings: may hold an API key (cloud models), so never committed
+run/config/aibuilder/aibuilder.json
