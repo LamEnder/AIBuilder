@@ -70,6 +70,12 @@ public class AIBuilderConfig {
 	public int ticksPerAction = 2;
 	/** How far (blocks) Jen can reach when placing. */
 	public double reach = 5.0;
+	/** Jen flies (no gravity) while building, so she can reach overhangs, ceilings and tall walls. */
+	public boolean flyWhileBuilding = true;
+	/** Flying speed in blocks per tick (0.35 is about a creative-mode player). */
+	public double flySpeed = 0.35;
+	/** When her own build boxes her in, she passes through blocks until she is free again. */
+	public boolean phaseWhenStuck = true;
 	/** Distance in front of the player where the structure's near edge starts. */
 	public int buildDistance = 3;
 	/** Clear (set to air) blocks inside the plan's bounding box (y >= 0) that the plan does not fill. */

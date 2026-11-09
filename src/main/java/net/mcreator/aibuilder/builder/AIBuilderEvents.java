@@ -44,6 +44,9 @@ public final class AIBuilderEvents {
 			return;
 		if (AIBuilderConfig.get().singleJen && !enforceSingleJen(event, jen, level))
 			return;
+		// she only flies while building; a world saved mid-build must not leave her floating
+		jen.setNoGravity(false);
+		jen.noPhysics = false;
 		if (jen.goalSelector.getAvailableGoals().stream().anyMatch(g -> g.getGoal() instanceof JenBuildGoal))
 			return;
 		// highest priority (0) so building wins over wandering; follow only runs while idle

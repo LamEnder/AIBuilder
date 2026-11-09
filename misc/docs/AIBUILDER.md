@@ -20,6 +20,9 @@ Run the game once. That creates `run/config/aibuilder/aibuilder.json` (in a norm
 | `model` | model name as your server knows it |
 | `jsonMode` | sends `response_format: json_object`; set `false` if your server rejects it |
 | `maxRepairAttempts` | how many fix rounds after validation errors or failed redstone tests (default 2) |
+| `flyWhileBuilding` | Jen flies while building, hovering in a free spot above, beside or below each block, so overhangs, ceilings and tall walls are easy (default true) |
+| `flySpeed` | flying speed in blocks per tick (default 0.35, about creative-mode speed) |
+| `phaseWhenStuck` | if her own build boxes her in, she passes through blocks until free (default true) |
 | `blocksPerAction` / `ticksPerAction` | build speed (default 1 block every 2 ticks = 10 blocks/s) |
 | `runRedstoneTests` | run the model's tests after building |
 | `chatTrigger` | chat word that addresses Jen (default `jen`) |

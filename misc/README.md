@@ -6,14 +6,14 @@ you can open, move or delete any of it safely.
 ## docs/
 | File | What it is |
 |------|------------|
-| AIBUILDER.md | The mod's manual: model setup (`aibuilder.json` options), commands, blueprint library and training data, how the code works, MCreator notes, next-step ideas. Note: the flying options are only in the newer copy inside `updates/jen-flying-1.zip`. |
+| AIBUILDER.md | The mod's manual: model setup (`aibuilder.json` options), commands, blueprint library and training data, how the code works, MCreator notes, next-step ideas. |
 
 ## updates/  (code update packages, unzip over the project root to apply)
 | File | What it is | Status |
 |------|------------|--------|
 | aibuilder-library-update.zip | 14 Oct: blueprint library, schematic import (.litematic/.schem/.schematic/.nbt), teach-by-demonstration recorder, training-data export, talking via LM Studio. | Already applied (the project's code matches it). Keep as a backup or delete. |
 | jen-flying.zip | 21 Oct, first version of "Jen flies while building". Includes a `JenEntity.java` that would overwrite MCreator's regenerated file. | Outdated, do NOT apply. Delete. |
-| jen-flying-1.zip | 21 Oct, corrected version of the flying update (`JenBuildGoal`, `AIBuilderConfig`, `AIBuilderEvents`, `AIBUILDER.md`). Touches no MCreator-generated file. | Not applied yet. Unzip over the project root to get flying. |
+| jen-flying-1.zip | 21 Oct, corrected version of the flying update (`JenBuildGoal`, `AIBuilderConfig`, `AIBuilderEvents`, `AIBUILDER.md`). Touches no MCreator-generated file. | Applied 9 Nov 2026 (its AIBUILDER.md went to `docs/`). Keep as a backup or delete. |
 
 ## research/  (Applied Research Methodology course documents)
 | File | What it is |
