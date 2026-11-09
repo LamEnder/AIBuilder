@@ -10,25 +10,33 @@ Summary of a long Claude chat (Oct–Nov 2026) that built most of this project, 
   LM Studio as the default, flying, the slim model and the research setup. This note supersedes it
   where they differ.
 
-## In progress when this was written (Claude Code, started 9 Nov)
-These were started, but this note doesn't know how they turned out. Check `git log` before relying on them.
-1. Git for the project, with a `.gitignore` for MCreator and Gradle, and a first commit.
-2. Apply `misc/updates/jen-flying-1.zip` (Jen flies while building), compile, commit.
-3. Week 1 measurement code from proposal section 3.3.8:
-   - the benchmark harness
-   - a CSV run logger with the Table V fields
-   - logging of latency, model and tokens for every call
-   - a fixed seed
+## Done in Claude Code on 9 Nov (see `git log`)
+1. Git for the project, with a `.gitignore` for MCreator and Gradle, and a first commit (`f058f8a`).
+2. `misc/updates/jen-flying-1.zip` applied and compiled (`4f1e866`). Its `AIBUILDER.md` replaced
+   `misc/docs/AIBUILDER.md`.
+3. Week 1 measurement code from proposal section 3.3.8 (`553ed88`), in `builder/bench/`, documented in
+   `benchmark/README.md`:
+   - the benchmark harness, `/aibuild bench setstart|check|run|status|stop`
+   - a CSV run logger with the Table V fields, `benchmark/data/<experiment>.csv`
+   - latency, model and tokens for every call, `run/logs/aibuilder/calls.csv`
+   - a fixed seed, config `seed` (the harness uses 1000 + repeat)
    - logging of the remaining errors when repair runs out
-   - the S4 (game-state context) and S5 (JSON-schema talk output) switches
+   - the S4 (`talkGameState`) and S5 (`talkSchemaOutput`) switches
+
+   It compiles and its parsing logic passed offline checks, but it has not been run in game or against
+   LM Studio yet. Still missing: fixed camera positions for screenshots, `benchmark/analyze.py`, and the
+   team's `benchmark/tasks.json` and `benchmark/utterances.csv`. `benchmark/` sits in the project root
+   because the `/run-benchmark` skill expects it there.
 
 ## Open items, most important first
 1. **Schedule.** The proposal's timeline runs 19 Oct–6 Dec, and data collection was meant to end in
-   Week 4 (9–15 Nov). The measurement code is only now being built.
+   Week 4 (9–15 Nov). The measurement code was only built on 9 Nov.
    - Decide whether to cut repeats from 3 to 2 for every condition (the proposal allows this) or move
      the timeline.
    - Consider telling the instructor.
-   - Nothing benchmark-related can start until item 3 above is done and tested.
+   - Before data collection: write the 30 tasks and 80 labelled utterances, then run a short pilot
+     (e.g. `/aibuild bench run exp1 full 1`) to check that LM Studio accepts the seed and the JSON
+     schema and that the CSV rows look right.
 2. **The exported mod can't reach LM Studio.** Undiagnosed.
    - Likely cause: in a normal install the config is created with defaults: `baseUrl`
      `http://localhost:1234/v1` and an empty `model`. On Windows, Java may try `localhost` over IPv6
@@ -41,6 +49,7 @@ These were started, but this note doesn't know how they turned out. Check `git l
 3. **Test in game** (nothing below has been run in game, only compiled):
    - Flying while building. Settings: `flyWhileBuilding`, `flySpeed`, `phaseWhenStuck`.
    - The slim (Alex) model, `builder/client/JenSlimRenderer`. A held block may sit about 0.5 px off her hand.
+   - The benchmark harness and the S4/S5 switches (see "Done" above).
 4. **Tidy before sharing the mod.** All of these are changed in MCreator's workspace settings, not in code:
    - the mod file is named `modid-1.0.jar`
    - the author shows as "MCreator" and the website as mcreator.net
@@ -83,6 +92,7 @@ These were started, but this note doesn't know how they turned out. Check `git l
   request and answer).
 - Course files: `misc/research/` (proposal tracked and clean .docx and .pdf, the 26-slide deck, the
   10-minute deck, the script).
-- Manual: `misc/docs/AIBUILDER.md`. The flying update brings a newer copy.
+- Manual: `misc/docs/AIBUILDER.md` (includes the flying options).
+- Benchmark: `benchmark/` (tasks, utterances, start position, run records; see its README).
 - Docs artifact "Jen AI Builder: How It Works" (builder basics, no redstone):
   https://claude.ai/code/artifact/838cf5b9-40e8-4a1a-a0c6-19e6f3e11282
