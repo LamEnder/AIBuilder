@@ -24,7 +24,10 @@ $signature = "$($newest.ToString('o'))|$($javaFiles.Count)"
 if ((Test-Path $stampFile) -and ((Get-Content -Raw $stampFile).Trim() -eq $signature)) { exit 0 }
 
 Push-Location $root
-$output = & cmd.exe /c "gradlew.bat compileJava --console=plain -q 2>&1"
+# Full path: some hosts (e.g. the Claude desktop app) start hooks with NoDefaultCurrentDirectoryInExePath set,
+# so cmd.exe does not look for gradlew.bat in the current folder.
+$gradlew = Join-Path $root 'gradlew.bat'
+$output = & $gradlew -p $root compileJava --console=plain -q 2>&1
 $exitCode = $LASTEXITCODE
 Pop-Location
 
