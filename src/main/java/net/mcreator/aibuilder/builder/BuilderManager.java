@@ -255,11 +255,17 @@ public final class BuilderManager {
 		s.repairsLeft = cfg.maxRepairAttempts;
 		s.conversation = new ArrayList<>();
 		s.conversation.add(Message.system(AIBuilderConfig.systemPrompt()));
-		s.conversation.add(Message.user("Build this: " + prompt + "\n\nLimits: at most " + cfg.maxSize + " blocks along any axis and " + cfg.maxBlocks
-				+ " block placements in total. Answer with the JSON plan only." + BlueprintLibrary.promptSection(prompt)));
+		s.conversation.add(Message.user(buildRequest(prompt)));
 		s.blueprint = null;
 		say(player, "Designing \"" + prompt + "\"...");
 		ask(player.level().getServer(), jen, s);
+	}
+
+	/** The user message of a build request, exactly as the model sees it (also used to make training data). */
+	public static String buildRequest(String prompt) {
+		AIBuilderConfig cfg = AIBuilderConfig.get();
+		return "Build this: " + prompt + "\n\nLimits: at most " + cfg.maxSize + " blocks along any axis and " + cfg.maxBlocks
+				+ " block placements in total. Answer with the JSON plan only." + BlueprintLibrary.promptSection(prompt);
 	}
 
 	/** Builds a library design exactly as stored (no model), then runs its tests if it has any. */

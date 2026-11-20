@@ -242,6 +242,10 @@ public final class BenchmarkHarness {
 		AibuilderMod.queueServerWork(1, () -> next(server));
 	}
 
+	public static boolean running() {
+		return active != null;
+	}
+
 	/** Called when the server stops: drop the in-memory switches. */
 	public static void reset() {
 		active = null;

@@ -41,3 +41,6 @@ desktop.ini
 
 # Jen's model settings: may hold an API key (cloud models), so never committed
 run/config/aibuilder/aibuilder.json
+
+# Teacher (distillation) settings: holds a cloud API key, so never committed
+run/config/aibuilder/teacher.json
