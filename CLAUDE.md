@@ -58,6 +58,9 @@ blocks; flies if the flying update is applied) → `RedstoneTester` → repair o
 - `AIBuilderConfig`: JSON config.
 - `JenRegistry`: one Jen per world (SavedData).
 - `talk/`: chat replies as `{reply, action}`. Sends the last 12 messages and a game-state note.
+- Offline fallback: `llm/ModelStatus` checks `GET /models` every `modelCheckSeconds` and is updated by every
+  real call; while OFFLINE (`fallbackActive()`, never during a benchmark or `DistillGenerator` run) requests
+  get quick answers and `goals/JenIdleGoal` runs (stay near owner, look at players, tidy items, torches).
 - `library/`: schematic import (.litematic, .schem v1–3, legacy .schematic, .nbt), the teach-by-demonstration
   recorder and training JSONL.
 

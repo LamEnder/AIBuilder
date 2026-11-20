@@ -70,6 +70,12 @@ public final class TalkManager {
 		if (jen == null)
 			return;
 		UUID jenId = jen.getUUID();
+		if (net.mcreator.aibuilder.builder.llm.ModelStatus.fallbackActive()) {
+			String t = AIBuilderConfig.get().chatTrigger;
+			speak(jen, player, "I can't really talk without my model, and it's offline right now. Simple things still work: \"" + t + " follow\", \"" + t + " stay\", \""
+					+ t + " come\", \"" + t + " stop\", \"" + t + " undo\", \"" + t + " status\".");
+			return;
+		}
 		if (!IN_FLIGHT.add(jenId)) {
 			BuilderManager.say(player, "One second, I'm still thinking about what you said...");
 			return;
@@ -87,12 +93,14 @@ public final class TalkManager {
 			IN_FLIGHT.remove(jenId);
 			if (err != null) {
 				Throwable cause = err.getCause() != null ? err.getCause() : err;
+				net.mcreator.aibuilder.builder.llm.ModelStatus.reportFailure(server, cause);
 				String why = String.valueOf(cause.getMessage());
 				AibuilderMod.LOGGER.warn("[AIBuilder] talk request to {} failed: {}", cfg.baseUrl, why);
 				player.sendSystemMessage(Component.literal("[AIBuilder] Jen can't talk right now (" + LlmClient.truncate(why, 160)
 						+ "). Is the LM Studio server running at " + cfg.baseUrl + " with a model loaded?").withStyle(ChatFormatting.RED));
 				return;
 			}
+			net.mcreator.aibuilder.builder.llm.ModelStatus.reportSuccess(server);
 			Reply reply = parseReply(answer);
 			// remember the turn (only the player's words, not the bulky game state)
 			history.addLast(Message.user(message));

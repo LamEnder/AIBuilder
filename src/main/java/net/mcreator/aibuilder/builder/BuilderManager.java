@@ -13,6 +13,7 @@ import net.minecraft.world.phys.AABB;
 import net.mcreator.aibuilder.AibuilderMod;
 import net.mcreator.aibuilder.builder.llm.LlmClient;
 import net.mcreator.aibuilder.builder.llm.LlmClient.Message;
+import net.mcreator.aibuilder.builder.llm.ModelStatus;
 import net.mcreator.aibuilder.builder.plan.BuildPlan;
 import net.mcreator.aibuilder.builder.plan.PlanParser;
 import net.mcreator.aibuilder.builder.plan.PlanTransform;
@@ -245,6 +246,10 @@ public final class BuilderManager {
 			say(player, "I'm busy (" + s.state.name().toLowerCase() + "). Say \"jen stop\" or use /aibuild cancel first.");
 			return;
 		}
+		if (ModelStatus.fallbackActive()) {
+			sayOffline(player, prompt);
+			return;
+		}
 		AIBuilderConfig cfg = AIBuilderConfig.get();
 		s.generation++;
 		s.rebuildPending = false;
@@ -259,6 +264,16 @@ public final class BuilderManager {
 		s.blueprint = null;
 		say(player, "Designing \"" + prompt + "\"...");
 		ask(player.level().getServer(), jen, s);
+	}
+
+	/** Model offline: say so, and offer what can be built without it (library designs, best matches first). */
+	static void sayOffline(ServerPlayer player, String prompt) {
+		List<BlueprintLibrary.Entry> matches = BlueprintLibrary.search(prompt, 5);
+		List<BlueprintLibrary.Entry> offer = matches.isEmpty() ? BlueprintLibrary.all().stream().limit(8).toList() : matches;
+		String designs = offer.stream().map(e -> e.name).collect(java.util.stream.Collectors.joining(", "));
+		say(player, "I can't design \"" + LlmClient.truncate(prompt, 60) + "\" without my model, and it's offline right now. "
+				+ (designs.isEmpty() ? "My library is empty, so I can't build anything new until it's back."
+						: "From my library I can build " + (matches.isEmpty() ? "" : "(closest first) ") + designs + ". Use /aibuild library build <name>."));
 	}
 
 	/** The user message of a build request, exactly as the model sees it (also used to make training data). */
@@ -350,6 +365,10 @@ public final class BuilderManager {
 			say(player, "There is nothing to edit yet. Ask me to build something first.");
 			return;
 		}
+		if (ModelStatus.fallbackActive()) {
+			say(player, "I can't change designs without my model, and it's offline right now (" + ModelStatus.describe() + "). Ask me again once it's back.");
+			return;
+		}
 		s.generation++;
 		s.rebuildPending = true;
 		s.repairsLeft = AIBuilderConfig.get().maxRepairAttempts;
@@ -377,6 +396,7 @@ public final class BuilderManager {
 			if (err != null) {
 				s.state = State.IDLE;
 				Throwable cause = err.getCause() != null ? err.getCause() : err;
+				ModelStatus.reportFailure(server, cause);
 				if (trace != null)
 					trace.callFailed(cause);
 				AibuilderMod.LOGGER.warn("[AIBuilder] model request failed", cause);
@@ -384,6 +404,7 @@ public final class BuilderManager {
 						+ "  (is the LM Studio server running with a model loaded? See config/aibuilder/aibuilder.json, then /aibuild reload)");
 				return;
 			}
+			ModelStatus.reportSuccess(server);
 			if (trace != null)
 				trace.call(call);
 			handleAnswer(server, jen, s, call.text());
@@ -598,7 +619,7 @@ public final class BuilderManager {
 		JenEntity jen = findOwnedJen(player);
 		Session s = jen == null ? null : existingSession(jen);
 		AIBuilderConfig cfg = AIBuilderConfig.get();
-		String model = "model " + (cfg.model.isBlank() ? "(whatever is loaded)" : cfg.model) + " @ " + cfg.baseUrl;
+		String model = "model " + (cfg.model.isBlank() ? "(whatever is loaded)" : cfg.model) + " @ " + cfg.baseUrl + " (" + ModelStatus.describe() + ")";
 		if (s == null)
 			return "No Jen working for you yet. " + model;
 		String job = s.job == null ? "" : ", last build \"" + s.job.plan.name + "\" " + s.job.progressPercent() + "%";

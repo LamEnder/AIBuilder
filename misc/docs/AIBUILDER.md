@@ -27,6 +27,16 @@ Run the game once. That creates `run/config/aibuilder/aibuilder.json` (in a norm
 | `runRedstoneTests` | run the model's tests after building |
 | `chatTrigger` | chat word that addresses Jen (default `jen`) |
 | `opOnly` | restrict `/aibuild` to operators |
+| `offlineFallback` | check the model server in the background and fall back while it is unreachable (default true; never during a benchmark) |
+| `modelCheckSeconds` | seconds between those checks (default 30) |
+| `idleLightDarkSpots` | while offline: put torches near you where mobs could spawn (default true) |
+| `idleTidyItems` | while offline: carry dropped items near you into the nearest chest or barrel (default true) |
+
+**When the model is offline** (LM Studio closed, no model loaded), Jen notices within `modelCheckSeconds`, or straight away when a request fails. She says so, and says again when it is back. Meanwhile:
+- build, edit and talk requests are answered at once instead of after a timeout; build requests list the library designs she can still build
+- simple commands keep working (`jen follow`, `stay`, `come`, `stop`, `undo`, `status`, `/aibuild library build <name>`)
+- while she has nothing to build she stays within about 5 blocks of you, looks at nearby players, carries dropped items into a nearby chest or barrel, and puts torches on dark spots near you (at most one every 10 s). In "stay" mode she only looks around.
+`/aibuild status` shows whether the model is online.
 
 The model's instructions are in `config/aibuilder/system_prompt.md`. Edit that file to tune behaviour, then run `/aibuild reload` (no recompiling needed). Every request and answer is logged under `logs/aibuilder/`.
 

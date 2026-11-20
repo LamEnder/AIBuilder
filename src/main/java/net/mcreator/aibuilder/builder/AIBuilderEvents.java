@@ -52,6 +52,8 @@ public final class AIBuilderEvents {
 		// highest priority (0) so building wins over wandering; follow only runs while idle
 		jen.goalSelector.addGoal(0, new JenBuildGoal(jen));
 		jen.goalSelector.addGoal(0, new JenFollowOwnerGoal(jen));
+		// offline fallback: only active while the model is unreachable and she has nothing to build
+		jen.goalSelector.addGoal(0, new net.mcreator.aibuilder.builder.goals.JenIdleGoal(jen));
 		BuilderManager.session(jen);
 	}
 
@@ -183,6 +185,13 @@ public final class AIBuilderEvents {
 		AIBuilderConfig.systemPrompt(); // writes the default prompt files on first run
 		AIBuilderConfig.talkPrompt();
 		net.mcreator.aibuilder.builder.library.BlueprintLibrary.reload();
+		net.mcreator.aibuilder.builder.llm.ModelStatus.check(event.getServer());
+	}
+
+	/** Background check of the model server for the offline fallback. */
+	@SubscribeEvent
+	public static void onServerTick(net.neoforged.neoforge.event.tick.ServerTickEvent.Post event) {
+		net.mcreator.aibuilder.builder.llm.ModelStatus.tick(event.getServer());
 	}
 
 	@SubscribeEvent

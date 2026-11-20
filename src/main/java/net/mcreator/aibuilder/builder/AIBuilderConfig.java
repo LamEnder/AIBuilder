@@ -101,6 +101,16 @@ public class AIBuilderConfig {
 	/** Save every prompt + model response under logs/aibuilder/ for debugging. */
 	public boolean logConversations = true;
 
+	// ---- when the model is offline ----
+	/** Check the model server in the background and fall back (idle activities, quick answers) while it is unreachable. Never during a benchmark. */
+	public boolean offlineFallback = true;
+	/** Seconds between background checks of the model server (GET /models). */
+	public int modelCheckSeconds = 30;
+	/** While offline: place torches near the owner where it is dark enough for mobs to spawn. */
+	public boolean idleLightDarkSpots = true;
+	/** While offline: carry dropped items near the owner into the nearest chest or barrel. */
+	public boolean idleTidyItems = true;
+
 	private static AIBuilderConfig instance;
 	/** In-memory settings used by the benchmark harness for one condition. Never written to aibuilder.json. */
 	private static volatile AIBuilderConfig override;

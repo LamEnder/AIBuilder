@@ -65,6 +65,7 @@ public final class AIBuilderCommands {
 					AIBuilderConfig.systemPrompt();
 					AIBuilderConfig.talkPrompt();
 					net.mcreator.aibuilder.builder.llm.LlmClient.clearModelCache();
+					net.mcreator.aibuilder.builder.llm.ModelStatus.check(c.getSource().getServer());
 					BlueprintLibrary.reload();
 					AIBuilderConfig cfg = AIBuilderConfig.get();
 					c.getSource().sendSuccess(() -> Component.literal("[AIBuilder] Reloaded. Model " + (cfg.model.isBlank() ? "(whatever is loaded)" : cfg.model) + " @ " + cfg.baseUrl), false);
