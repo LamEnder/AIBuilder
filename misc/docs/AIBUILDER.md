@@ -54,6 +54,9 @@ The structure is placed 3 blocks in front of you, facing you, with its floor at 
 
 ## 3. Blueprint library and training (redstone)
 
+**Adding a design:** drop a `.litematic` (or `.schem`, `.schematic`, structure `.nbt`) into `config/aibuilder/library/`. Within a few seconds Jen imports it, with no reload needed. A new design gets a `<name>.meta.json` written automatically, containing a description (size, main materials, beds, furnaces…), search tags, and a `rotate` value that turns its door side toward you. Edit that file to improve the description or tags; it is never overwritten. Operators get a chat message for every import, including any blocks that had to be replaced. The design's name is the file name in lower case with spaces turned into `_`; build it with `/aibuild library build <name>`. When the model is offline, Jen offers matching designs for build requests.
+
+
 Redstone is where models struggle most, so Jen has a **library of designs that are known to work**. The model is shown the relevant ones and can place them as modules instead of inventing every gate.
 
 **Adding designs**

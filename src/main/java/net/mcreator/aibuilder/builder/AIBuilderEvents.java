@@ -192,6 +192,7 @@ public final class AIBuilderEvents {
 	@SubscribeEvent
 	public static void onServerTick(net.neoforged.neoforge.event.tick.ServerTickEvent.Post event) {
 		net.mcreator.aibuilder.builder.llm.ModelStatus.tick(event.getServer());
+		net.mcreator.aibuilder.builder.library.LibraryWatcher.tick(event.getServer());
 	}
 
 	@SubscribeEvent
@@ -199,5 +200,6 @@ public final class AIBuilderEvents {
 		BuilderManager.clearAll();
 		TalkManager.clearAll();
 		net.mcreator.aibuilder.builder.bench.BenchmarkHarness.reset();
+		net.mcreator.aibuilder.builder.library.LibraryWatcher.reset();
 	}
 }

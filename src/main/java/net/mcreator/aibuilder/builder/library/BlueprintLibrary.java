@@ -65,6 +65,8 @@ public final class BlueprintLibrary {
 		public boolean verified;
 		public String source = "imported";
 		public String author = "";
+		/** Default extra rotation when building it ("none", "right", "left", "180"), so its front faces the player. */
+		public String rotate = "none";
 		private @Nullable BuildPlan plan;
 		private @Nullable String loadError;
 		public List<String> warnings = new ArrayList<>();
@@ -95,7 +97,8 @@ public final class BlueprintLibrary {
 					design = description;
 				} else {
 					SchematicReader.Result r = SchematicReader.read(file);
-					blocks.putAll(r.blocks());
+					// tests recorded for this design use its coordinates, so only move it when it has none
+					blocks.putAll(trimAir(r.blocks(), tests.isEmpty()));
 					warnings = new ArrayList<>(r.warnings());
 					if (description.isBlank() && !r.description().isBlank())
 						description = r.description();
@@ -116,6 +119,30 @@ public final class BlueprintLibrary {
 
 		public boolean isLoaded() {
 			return plan != null;
+		}
+
+		/**
+		 * Schematics store their whole region, mostly air. Building that air would clear the entire region in front
+		 * of the player and place the design off-centre, so keep only real blocks (the build still clears the design's
+		 * own box when clearBoundingBox is on). With {@code shift}, the lowest real block also goes to y = 0 and the
+		 * design's corner to x = z = 0, so it stands on the ground.
+		 */
+		public static LinkedHashMap<BlockPos, BlockState> trimAir(java.util.Map<BlockPos, BlockState> in, boolean shift) {
+			int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
+			for (java.util.Map.Entry<BlockPos, BlockState> e : in.entrySet())
+				if (!e.getValue().isAir()) {
+					minX = Math.min(minX, e.getKey().getX());
+					minY = Math.min(minY, e.getKey().getY());
+					minZ = Math.min(minZ, e.getKey().getZ());
+				}
+			LinkedHashMap<BlockPos, BlockState> out = new LinkedHashMap<>();
+			if (minX == Integer.MAX_VALUE)
+				return out;
+			BlockPos off = shift ? new BlockPos(-minX, -minY, -minZ) : BlockPos.ZERO;
+			for (java.util.Map.Entry<BlockPos, BlockState> e : in.entrySet())
+				if (!e.getValue().isAir())
+					out.put(e.getKey().offset(off), e.getValue());
+			return out;
 		}
 
 		/** Inputs (levers/buttons) of the design, in its own coordinates. */
@@ -221,6 +248,7 @@ public final class BlueprintLibrary {
 			e.verified = o.has("verified") && o.get("verified").getAsBoolean();
 			e.source = o.has("source") ? o.get("source").getAsString() : e.source;
 			e.author = o.has("author") ? o.get("author").getAsString() : "";
+			e.rotate = o.has("rotate") ? o.get("rotate").getAsString() : "none";
 			e.tags = new ArrayList<>();
 			if (o.has("tags"))
 				for (JsonElement t : o.getAsJsonArray("tags"))
@@ -241,6 +269,8 @@ public final class BlueprintLibrary {
 		o.addProperty("verified", e.verified);
 		o.addProperty("source", e.source);
 		o.addProperty("author", e.author);
+		if (!"none".equals(e.rotate))
+			o.addProperty("rotate", e.rotate);
 		o.add("tests", PlanWriter.testsJson(e.tests));
 		Files.createDirectories(dir());
 		Files.writeString(metaFile(e.name), GSON.toJson(o), StandardCharsets.UTF_8);

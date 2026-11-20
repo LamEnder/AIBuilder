@@ -313,7 +313,8 @@ public final class BuilderManager {
 		s.conversation = new ArrayList<>();
 		s.anchorFeet = player.blockPosition();
 		s.anchorFacing = player.getDirection();
-		net.minecraft.world.level.block.Rotation extra = net.mcreator.aibuilder.builder.plan.PlanTransform.parseRotation(rotate);
+		// no rotation given: use the design's own default (its .meta.json "rotate"), so its front faces the player
+		net.minecraft.world.level.block.Rotation extra = net.mcreator.aibuilder.builder.plan.PlanTransform.parseRotation(rotate != null ? rotate : entry.rotate);
 		s.transform = PlanTransform.inFrontOf(plan, s.anchorFeet, s.anchorFacing, AIBuilderConfig.get().buildDistance, extra);
 		s.lastPlan = plan;
 		s.job = new BuildJob(plan, s.transform, AIBuilderConfig.get().clearBoundingBox);

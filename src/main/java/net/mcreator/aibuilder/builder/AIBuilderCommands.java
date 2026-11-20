@@ -97,7 +97,7 @@ public final class AIBuilderCommands {
 				.then(Commands.literal("list").executes(c -> list(c, "")).then(Commands.argument("filter", StringArgumentType.greedyString()).executes(c -> list(c, StringArgumentType.getString(c, "filter")))))
 				.then(Commands.literal("info").then(Commands.argument("name", StringArgumentType.word()).suggests(NAMES).executes(AIBuilderCommands::info)))
 				.then(Commands.literal("build").then(Commands.argument("name", StringArgumentType.word()).suggests(NAMES)
-						.executes(c -> player(c, p -> BuilderManager.buildBlueprint(p, StringArgumentType.getString(c, "name"), "none")))
+						.executes(c -> player(c, p -> BuilderManager.buildBlueprint(p, StringArgumentType.getString(c, "name"), null)))
 						.then(Commands.argument("rotate", StringArgumentType.word()).suggests(ROTATIONS)
 								.executes(c -> player(c, p -> BuilderManager.buildBlueprint(p, StringArgumentType.getString(c, "name"), StringArgumentType.getString(c, "rotate")))))))
 				.then(Commands.literal("learn").then(Commands.argument("name", StringArgumentType.word())
