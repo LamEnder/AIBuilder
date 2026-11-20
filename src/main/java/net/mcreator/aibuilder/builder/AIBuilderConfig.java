@@ -34,6 +34,8 @@ public class AIBuilderConfig {
 	public int timeoutSeconds = 300;
 	/** Sends response_format={"type":"json_object"}. LM Studio rejects this, so it is off by default; JSON is extracted from the reply either way. */
 	public boolean jsonMode = false;
+	/** Sent as "reasoning_effort" when not empty. "none" switches off hidden thinking (LM Studio, Qwen3.5): much faster and steadier answers. */
+	public String reasoningEffort = "";
 	/** Extra HTTP headers, e.g. {"HTTP-Referer": "...", "X-Title": "AIBuilder"} for OpenRouter. */
 	public Map<String, String> extraHeaders = new LinkedHashMap<>();
 

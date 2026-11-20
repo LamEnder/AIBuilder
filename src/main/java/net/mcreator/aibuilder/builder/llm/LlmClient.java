@@ -144,6 +144,8 @@ public final class LlmClient {
 		body.addProperty("stream", false);
 		if (seed >= 0)
 			body.addProperty("seed", seed);
+		if (cfg.reasoningEffort != null && !cfg.reasoningEffort.isBlank())
+			body.addProperty("reasoning_effort", cfg.reasoningEffort.trim());
 		if (opt.jsonSchema() != null) {
 			JsonObject schema = new JsonObject();
 			schema.addProperty("name", "jen_reply");
