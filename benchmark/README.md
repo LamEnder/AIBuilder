@@ -72,7 +72,9 @@ fidelity_score, action_pred, action_true, format_valid, latency_s, tokens_in, to
   that is exactly one of the eight actions. `action_pred` is that action, or `none` when the format is
   invalid. `action_lenient` is what Jen's own (more forgiving) parser would have done.
 - `remaining_errors`: the problems left when repair ran out (also in `run/logs/latest.log`).
-- `failure`: `timeout`, `empty_answer`, `infrastructure`, `model_error`, `run_timeout` or `harness`.
+- `failure`: `timeout`, `empty_answer`, `context_overflow` (the request no longer fit the loaded context
+  length; not flagged, since a rerun with the same setting fails the same way), `infrastructure`,
+  `model_error`, `run_timeout` or `harness`.
 - `log_files`: the run's model logs in `run/logs/aibuilder/` (their names end with the `run_id`).
 
 ## Logging of every model call (also outside the benchmark)

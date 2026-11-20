@@ -77,6 +77,11 @@ public final class RunTrace {
 		failureDetail = cause.getClass().getSimpleName() + ": " + cause.getMessage();
 		if (cause instanceof LlmClient.EmptyAnswerException) {
 			failure = "empty_answer";
+		} else if (isContextOverflow(cause.getMessage())) {
+			// prompt + answer did not fit the loaded context length: a failure of the run under this setup,
+			// not flagged, because repeating it with the same context length fails the same way
+			failure = "context_overflow";
+			countError("context_overflow");
 		} else if (cause instanceof HttpTimeoutException && !(cause instanceof HttpConnectTimeoutException)) {
 			failure = "timeout"; // the model took too long: a failure of the run, kept in the data
 		} else if (cause instanceof ConnectException || cause instanceof HttpConnectTimeoutException || cause instanceof java.io.IOException
@@ -86,6 +91,19 @@ public final class RunTrace {
 		} else {
 			failure = "model_error";
 		}
+	}
+
+	/**
+	 * The server refused or stopped because the request no longer fits the model's context window.
+	 * LM Studio: "Context size has been exceeded." (sent as HTTP 400 wrapping a 500). OpenAI-style servers:
+	 * "context_length_exceeded" / "maximum context length".
+	 */
+	public static boolean isContextOverflow(@Nullable String message) {
+		if (message == null)
+			return false;
+		String m = message.toLowerCase(Locale.ROOT);
+		return m.contains("context size has been exceeded") || m.contains("context_length_exceeded") || m.contains("maximum context length")
+				|| m.contains("exceeds the context") || m.contains("context window") && m.contains("exceed");
 	}
 
 	public void planValid(String json) {
