@@ -10,6 +10,7 @@ State of the project on 9 Nov 2026: work in progress, open items, decisions made
 | File | What it is |
 |------|------------|
 | AIBUILDER.md | The mod's manual: model setup (`aibuilder.json` options), commands, blueprint library and training data, how the code works, MCreator notes, next-step ideas. |
+| ROADMAP.md | Post-study roadmap (20 Nov 2026): voxel generator, distillation export, small talk/planner model, redstone router; survival deferred. Phase A (data export) may start during the study. |
 
 ## updates/  (code update packages, unzip over the project root to apply)
 | File | What it is | Status |
