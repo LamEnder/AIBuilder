@@ -301,7 +301,7 @@ public final class BlueprintLibrary {
 	private static final Set<String> STOP = new HashSet<>(Arrays.asList("a", "an", "the", "and", "or", "of", "to", "with", "for", "in", "on", "me", "my", "it", "that",
 			"build", "make", "create", "please", "some", "small", "big", "simple", "basic", "using", "use", "is", "be", "which", "when", "can", "you"));
 
-	static List<String> keywords(String text) {
+	public static List<String> keywords(String text) {
 		List<String> out = new ArrayList<>();
 		for (String w : text.toLowerCase(Locale.ROOT).split("[^a-z0-9]+")) {
 			if (w.length() < 2 || STOP.contains(w))

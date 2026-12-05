@@ -329,6 +329,15 @@ public final class DistillGenerator {
 		}
 		line.add("meta", meta);
 		append("distill_accepted.jsonl", line);
+		// voxel sample next to the chat example (roadmap Phase A); redstone stays with library modules
+		if (!at.prompt.tier().equals("redstone") && !VoxelExporter.hasCircuit(plan)) {
+			try {
+				VoxelExporter.export(plan, new VoxelExporter.Cond(at.prompt.text(), at.prompt.tier(), java.util.List.of(), "distill:" + a.teacher.model),
+						at.prompt.id(), "distill.jsonl");
+			} catch (IOException | RuntimeException e) {
+				AibuilderMod.LOGGER.warn("[AIBuilder] voxel export of {} failed", at.prompt.id(), e);
+			}
+		}
 		a.accepted++;
 		progress(server, a);
 	}

@@ -53,6 +53,7 @@ public final class AIBuilderCommands {
 						.executes(c -> player(c, p -> net.mcreator.aibuilder.builder.talk.TalkManager.talk(p, StringArgumentType.getString(c, "message"))))))
 				.then(library())
 				.then(bench())
+				.then(train())
 				.then(Commands.literal("undo").executes(c -> player(c, BuilderManager::undo)))
 				.then(Commands.literal("cancel").executes(c -> player(c, BuilderManager::cancel)))
 				.then(Commands.literal("retest").executes(c -> player(c, BuilderManager::retest)))
@@ -145,6 +146,20 @@ public final class AIBuilderCommands {
 										.executes(c -> benchRun(c, IntegerArgumentType.getInteger(c, "repeats"), null))
 										.then(Commands.argument("model", StringArgumentType.greedyString())
 												.executes(c -> benchRun(c, IntegerArgumentType.getInteger(c, "repeats"), StringArgumentType.getString(c, "model"))))))));
+	}
+
+	/** Training-data export (ops only): /aibuild train voxels - library designs and verified builds as voxel samples. */
+	private static LiteralArgumentBuilder<CommandSourceStack> train() {
+		return Commands.literal("train").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+				.then(Commands.literal("voxels").executes(c -> {
+					CommandSourceStack src = c.getSource();
+					net.mcreator.aibuilder.builder.train.VoxelExporter.exportAll(msg -> src.sendSuccess(() -> Component.literal("[AIBuilder] " + msg).withStyle(ChatFormatting.AQUA), false));
+					return 1;
+				}).then(Commands.literal("check").executes(c -> {
+					CommandSourceStack src = c.getSource();
+					net.mcreator.aibuilder.builder.train.VoxelCheck.run(msg -> src.sendSuccess(() -> Component.literal("[AIBuilder] " + msg).withStyle(ChatFormatting.AQUA), false));
+					return 1;
+				})));
 	}
 
 	private static int benchRun(CommandContext<CommandSourceStack> c, int repeats, String model) throws CommandSyntaxException {
