@@ -76,6 +76,30 @@ Redstone is where models struggle most, so Jen has a **library of designs that a
 - `/aibuild library export` writes `training/library_dataset.jsonl`: one example per described design.
 - Both use the standard chat JSONL format (`{"messages":[system, user, assistant]}`), which works with Unsloth, Axolotl, MLX-LM or the OpenAI fine-tuning API. Fine-tune a model on it, load the result in LM Studio, and Jen's designs should improve. The more designs you teach and verify, the better the data.
 
+**Voxel training data** (for the voxel generator in `ROADMAP.md`; export only, Jen's building is unchanged)
+- `/aibuild train voxels` (ops) rewrites `training/voxels/library.jsonl` (library designs), `training/voxels/verified.jsonl` (from `verified_builds.jsonl`) and `training/voxels/sources.jsonl` (schematics in `training/voxel_sources/`). Accepted distillation plans are added to `training/voxels/distill.jsonl` automatically. Builds with real circuitry (wire, repeaters, comparators, redstone torches, pistons, observers) are skipped. Buttons, plates, levers and lamps in houses are kept.
+- `training/voxel_sources/` is for extra schematics used only for training. Unlike `library/`, they are never shown to the model, so adding them doesn't change Jen's behaviour. The folder is gitignored because the original builders' rights are often unclear. `hf/` holds a 23-build test set from the MIT-tagged Hugging Face dataset `Hack337/Minecraft-Schematics`.
+- `/aibuild train voxels check` is the round-trip check. It unpacks every sample, parses the lossless block states back, recomputes shape, orientation and slot with the exporter's rules and compares them with the stored channels, then checks that all 8 augmentations of a build have the same block count per slot. The export also checks that every state string parses back to the identical state.
+- Each build gives **8 samples**: mirror (none or `LEFT_RIGHT`, applied first) × rotation 0/90/180/270, made with Minecraft's own `BlockState.mirror/rotate`. All 8 share a `group`, so split train/test by group.
+- One JSONL line per sample:
+  ```
+  {id, group, aug:{rot, mirror}, size:[sx,sy,sz],
+   shape:{bits,data}, orient:{bits,data}, slot:{bits,data},
+   states:{bits,data,palette:[block state strings]},
+   palette:[{slot, block, kind, role, count}],
+   cond:{prompt, tier, tags, source, features:{beds, doors, containers, workstations, lights}},
+   warnings:[...]}
+  ```
+- **Packing** (as in `.litematic`): `bits = max(2, ceil(log2 n))`, values stored from the low bits of each long upward and may span two longs, index `(y*sz + z)*sx + x`. Value 0 is air in every channel.
+- **shape**: a fixed list of 30 classes (in `vocab.json`, with the kind of each): air, stairs, slab, fence, fence_gate, wall, pane, door, trapdoor, carpet, sign, banner, bed, leaves, chain_rod, pillar, ladder, torch, lantern, container, workstation, decor, redstone_input, redstone, plant, liquid, snow_layer, scaffolding, full, other.
+- **orient**: an index into `vocab.json` `orientations` (append-only; 0 = none), built from the properties facing, axis, half, type, part, hinge, face, rotation, hanging and vertical_direction. Connections, stair shape, waterlogged, open, powered and similar properties are left out; the game recomputes or resets them.
+- **slot**: an index into the sample's `palette`, numbered by block count (largest first, ties alphabetical), so it's identical across the 8 augmentations.
+  - `kind` is `material` for swappable materials, `bed` for beds (their own category, colour swappable), or `fixed` for exact blocks.
+  - A material is the full block a part is made of: `spruce_stairs` → `spruce_planks`, `stone_brick_wall` → `stone_bricks`, `glass_pane` → `glass`, `red_carpet` → `red_wool`. Logs, leaves and full blocks are themselves.
+  - `role` is a hint only: glass, roof (mostly stairs/slabs in the top third), floor (mostly the bottom layer), frame (mostly pillars), wall (largest remaining), accent, bed or fixed.
+- **states**: the exact block states (lossless), for round-trip checks.
+- The export isn't capped; merging into fewer slots is done when preparing training data.
+
 ## 4. How it works (code in `src/main/java/net/mcreator/aibuilder/builder/`)
 
 ```

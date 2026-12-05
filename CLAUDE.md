@@ -62,7 +62,7 @@ blocks; flies if the flying update is applied) → `RedstoneTester` → repair o
   real call; while OFFLINE (`fallbackActive()`, never during a benchmark or `DistillGenerator` run) requests
   get quick answers and `goals/JenIdleGoal` runs (stay near owner, look at players, tidy items, torches).
 - `library/`: schematic import (.litematic, .schem v1–3, legacy .schematic, .nbt), the teach-by-demonstration
-  recorder and training JSONL. `LibraryWatcher` imports designs dropped into `library/` (every 5 s, once the file
+  recorder and training JSONL. `train/VoxelExporter` writes voxel samples (`/aibuild train voxels`, format in AIBUILDER.md). `LibraryWatcher` imports designs dropped into `library/` (every 5 s, once the file
   stops changing) and writes a `.meta.json` (description, tags, `rotate` from the door side) when none exists.
   Schematic imports drop air and sit on y = 0 (`Entry.trimAir`).
 
