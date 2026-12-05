@@ -354,6 +354,25 @@ public final class VoxelExporter {
 	 * /aibuild train voxels: rewrites voxels/library.jsonl (library designs) and voxels/verified.jsonl (training/verified_builds.jsonl).
 	 * Redstone builds are skipped (they stay with library modules). distill.jsonl is left alone.
 	 */
+	private static final java.util.concurrent.atomic.AtomicBoolean RUNNING = new java.util.concurrent.atomic.AtomicBoolean();
+
+	/** Runs {@link #exportAll} off the server thread (thousands of schematics take a while). False if one is already running. */
+	public static boolean exportAllAsync(java.util.function.Consumer<String> say) {
+		if (!RUNNING.compareAndSet(false, true))
+			return false;
+		say.accept("Voxel export started in the background...");
+		java.util.concurrent.CompletableFuture.runAsync(() -> {
+			try {
+				exportAll(say);
+			} catch (RuntimeException e) {
+				say.accept("Voxel export failed: " + e);
+			} finally {
+				RUNNING.set(false);
+			}
+		});
+		return true;
+	}
+
 	public static void exportAll(java.util.function.Consumer<String> say) {
 		int[] lib = {0, 0}, ver = {0, 0}, src = {0, 0}; // builds exported, skipped
 		try {
@@ -461,6 +480,10 @@ public final class VoxelExporter {
 				// readable name from the file name: drop a leading hash/id prefix, decode %20 and _
 				String title = java.net.URLDecoder.decode(name, StandardCharsets.UTF_8).replaceFirst("^[0-9A-Za-z]{10,12}[-_]", "").replace('_', ' ').trim();
 				List<String> tags = BlueprintLibrary.keywords(title);
+				// index.jsonl next to the file (written by misc/train/voxel/fetch_hf.py) gives a better prompt
+				JsonObject idx = indexEntry(f);
+				if (idx != null && idx.has("prompt") && !idx.get("prompt").getAsString().isBlank())
+					title = idx.get("prompt").getAsString().trim();
 				if (hasCircuit(p) || export(p, new Cond(title, "source", tags, "voxel_sources/" + fn), "src:" + name, "sources.jsonl") == 0)
 					r[1]++;
 				else
@@ -469,8 +492,28 @@ public final class VoxelExporter {
 				r[1]++;
 				say.accept("Skipped " + fn + ": " + e.getMessage());
 			}
+			if ((r[0] + r[1]) % 250 == 0)
+				say.accept("... " + (r[0] + r[1]) + " of " + files.size() + " schematics");
 		}
 		return r;
+	}
+
+	/** The line for {@code file} in index.jsonl in the same folder ({"file": name, "prompt": ...}), or null. */
+	private static @org.jspecify.annotations.Nullable JsonObject indexEntry(Path file) {
+		Path idx = file.resolveSibling("index.jsonl");
+		if (!Files.exists(idx))
+			return null;
+		try {
+			for (String line : Files.readAllLines(idx, StandardCharsets.UTF_8)) {
+				if (line.isBlank())
+					continue;
+				JsonObject o = JsonParser.parseString(line).getAsJsonObject();
+				if (o.has("file") && o.get("file").getAsString().equals(file.getFileName().toString()))
+					return o;
+			}
+		} catch (IOException | RuntimeException ignored) {
+		}
+		return null;
 	}
 
 	private static String role(String key, List<Map.Entry<BlockPos, Shape>> blocks, int minY, int maxY) {
