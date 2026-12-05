@@ -44,3 +44,6 @@ run/config/aibuilder/aibuilder.json
 
 # Teacher (distillation) settings: holds a cloud API key, so never committed
 run/config/aibuilder/teacher.json
+
+# Third-party schematics for voxel training (rights of the original builders unclear): never committed
+run/config/aibuilder/training/voxel_sources/
