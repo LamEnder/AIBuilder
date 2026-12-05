@@ -259,7 +259,7 @@ public final class BuilderManager {
 		s.anchorFacing = player.getDirection();
 		s.repairsLeft = cfg.maxRepairAttempts;
 		s.conversation = new ArrayList<>();
-		s.conversation.add(Message.system(AIBuilderConfig.systemPrompt()));
+		s.conversation.add(Message.system(AIBuilderConfig.systemPrompt() + net.mcreator.aibuilder.builder.gen.GeneratedBuild.promptSection()));
 		s.conversation.add(Message.user(buildRequest(prompt)));
 		s.blueprint = null;
 		say(player, "Designing \"" + prompt + "\"...");
@@ -281,6 +281,51 @@ public final class BuilderManager {
 		AIBuilderConfig cfg = AIBuilderConfig.get();
 		return "Build this: " + prompt + "\n\nLimits: at most " + cfg.maxSize + " blocks along any axis and " + cfg.maxBlocks
 				+ " block placements in total. Answer with the JSON plan only." + BlueprintLibrary.promptSection(prompt);
+	}
+
+	/**
+	 * Builds plan JSON whose design comes from the voxel generator (talk builds with a spec, /aibuild generate). Needs no plan model,
+	 * so it also works while the model is offline. Generation runs off the server thread; then the plan goes through the normal
+	 * parse/validate/build path. Later edits go to the plan model with this plan JSON (the generate op keeps its seed).
+	 */
+	public static void buildGenerated(ServerPlayer player, String description, String planJson) {
+		buildComputed(player, description, planJson, "Imagining \"" + LlmClient.truncate(description, 80) + "\"...");
+	}
+
+	/**
+	 * Builds plan JSON that was computed without the plan model (voxel generator, redstone compiler). Generate ops run off the
+	 * server thread first; tests in the plan run as usual. No repair: problems are reported.
+	 */
+	public static void buildComputed(ServerPlayer player, String description, String planJson, String saying) {
+		JenEntity jen = findOrSummonJen(player, () -> buildComputed(player, description, planJson, saying));
+		if (jen == null)
+			return;
+		Session s = session(jen);
+		if (s.state != State.IDLE) {
+			say(player, "I'm busy (" + s.state.name().toLowerCase() + "). Say \"jen stop\" or use /aibuild cancel first.");
+			return;
+		}
+		s.generation++;
+		int gen = s.generation;
+		s.rebuildPending = false;
+		s.originalPrompt = description;
+		s.transform = null;
+		s.anchorFeet = player.blockPosition();
+		s.anchorFacing = player.getDirection();
+		s.repairsLeft = 0; // nothing to repair with: problems are reported instead
+		s.conversation = new ArrayList<>();
+		s.conversation.add(Message.system(AIBuilderConfig.systemPrompt() + net.mcreator.aibuilder.builder.gen.GeneratedBuild.promptSection()));
+		s.conversation.add(Message.user(buildRequest(description)));
+		s.blueprint = null;
+		s.state = State.THINKING;
+		say(player, saying);
+		MinecraftServer server = player.level().getServer();
+		java.util.concurrent.CompletableFuture.runAsync(() -> net.mcreator.aibuilder.builder.gen.VoxelGenerator.warm(planJson))
+				.whenComplete((v, err) -> server.execute(() -> {
+					if (s.generation != gen)
+						return;
+					handleAnswer(server, jen, s, planJson);
+				}));
 	}
 
 	/** Builds a library design exactly as stored (no model), then runs its tests if it has any. */
@@ -374,7 +419,7 @@ public final class BuilderManager {
 		s.rebuildPending = true;
 		s.repairsLeft = AIBuilderConfig.get().maxRepairAttempts;
 		if (s.conversation.isEmpty()) {
-			s.conversation.add(Message.system(AIBuilderConfig.systemPrompt()));
+			s.conversation.add(Message.system(AIBuilderConfig.systemPrompt() + net.mcreator.aibuilder.builder.gen.GeneratedBuild.promptSection()));
 			s.conversation.add(Message.user("Build this: " + s.originalPrompt));
 			s.conversation.add(Message.assistant(s.lastPlan.json));
 		}
@@ -390,26 +435,31 @@ public final class BuilderManager {
 		int gen = s.generation;
 		List<Message> msgs = List.copyOf(s.conversation);
 		RunTrace trace = s.trace;
-		LlmClient.complete(msgs, LlmClient.Options.forBuilding().withTag(trace == null ? null : trace.runId)).whenComplete((call, err) -> server.execute(() -> {
-			if (s.generation != gen)
-				return; // cancelled meanwhile
-			ServerPlayer owner = owner(server, s);
-			if (err != null) {
-				s.state = State.IDLE;
-				Throwable cause = err.getCause() != null ? err.getCause() : err;
-				ModelStatus.reportFailure(server, cause);
+		LlmClient.complete(msgs, LlmClient.Options.forBuilding().withTag(trace == null ? null : trace.runId)).whenComplete((call, err) -> {
+			// run any voxel-generator ops here, off the server thread; parsing below then uses the cached result
+			if (err == null && call != null && AIBuilderConfig.get().useGenerator)
+				net.mcreator.aibuilder.builder.gen.VoxelGenerator.warm(call.text());
+			server.execute(() -> {
+				if (s.generation != gen)
+					return; // cancelled meanwhile
+				ServerPlayer owner = owner(server, s);
+				if (err != null) {
+					s.state = State.IDLE;
+					Throwable cause = err.getCause() != null ? err.getCause() : err;
+					ModelStatus.reportFailure(server, cause);
+					if (trace != null)
+						trace.callFailed(cause);
+					AibuilderMod.LOGGER.warn("[AIBuilder] model request failed", cause);
+					say(owner, "I couldn't reach the model: " + LlmClient.truncate(String.valueOf(cause.getMessage()), 300)
+							+ "  (is the LM Studio server running with a model loaded? See config/aibuilder/aibuilder.json, then /aibuild reload)");
+					return;
+				}
+				ModelStatus.reportSuccess(server);
 				if (trace != null)
-					trace.callFailed(cause);
-				AibuilderMod.LOGGER.warn("[AIBuilder] model request failed", cause);
-				say(owner, "I couldn't reach the model: " + LlmClient.truncate(String.valueOf(cause.getMessage()), 300)
-						+ "  (is the LM Studio server running with a model loaded? See config/aibuilder/aibuilder.json, then /aibuild reload)");
-				return;
-			}
-			ModelStatus.reportSuccess(server);
-			if (trace != null)
-				trace.call(call);
-			handleAnswer(server, jen, s, call.text());
-		}));
+					trace.call(call);
+				handleAnswer(server, jen, s, call.text());
+			});
+		});
 	}
 
 	private static void handleAnswer(MinecraftServer server, JenEntity jen, Session s, String answer) {

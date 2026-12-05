@@ -163,7 +163,9 @@ public final class PlanParser {
 				}
 			}
 			case "module" -> placeModule(op);
-			default -> throw new IllegalArgumentException("unknown op \"" + type + "\" (use fill, hollow, walls, set, blocks, layers, module)");
+			case "generate" -> placeGenerated(op);
+			default -> throw new IllegalArgumentException("unknown op \"" + type + "\" (use fill, hollow, walls, set, blocks, layers, module"
+					+ (net.mcreator.aibuilder.builder.gen.VoxelGenerator.available() && AIBuilderConfig.get().useGenerator ? ", generate)" : ")"));
 		}
 	}
 
@@ -204,6 +206,36 @@ public final class PlanParser {
 				ex.add(new BuildPlan.Expectation(move.apply(e.pos()), e.property(), e.equals(), e.block(), e.powered()));
 			moduleTests.add(new BuildPlan.Test(name + ": " + t.name(), t.actionType(), t.actionPos() == null ? null : move.apply(t.actionPos()), t.waitTicks(), ex));
 		}
+	}
+
+	/**
+	 * {"op":"generate","prompt":"cozy oak cabin","size":[x,y,z],"origin":[x,y,z],"style":{"wall":"oak_planks",...},"tags":[...],"seed":n}
+	 * - asks the voxel generator for a build and places it with its minimum corner at origin (door side facing south).
+	 */
+	private void placeGenerated(JsonObject op) {
+		if (!AIBuilderConfig.get().useGenerator)
+			throw new IllegalArgumentException("the voxel generator is switched off (useGenerator); build it with the other ops");
+		net.mcreator.aibuilder.builder.gen.VoxelGenerator gen = net.mcreator.aibuilder.builder.gen.VoxelGenerator.get();
+		if (gen == null)
+			throw new IllegalArgumentException(net.mcreator.aibuilder.builder.gen.VoxelGenerator.loadError() + "; build it with the other ops");
+		net.mcreator.aibuilder.builder.gen.VoxelGenerator.Request req = net.mcreator.aibuilder.builder.gen.VoxelGenerator.request(op);
+		Map<String, String> style = new HashMap<>();
+		if (op.has("style") && op.get("style").isJsonObject())
+			for (Map.Entry<String, JsonElement> e : op.getAsJsonObject("style").entrySet())
+				if (e.getValue().isJsonPrimitive())
+					style.put(e.getKey(), e.getValue().getAsString());
+		net.mcreator.aibuilder.builder.gen.VoxelGenerator.Grid grid;
+		try {
+			grid = gen.generate(req);
+		} catch (ai.onnxruntime.OrtException e) {
+			throw new IllegalArgumentException("the voxel generator failed: " + e.getMessage());
+		}
+		net.mcreator.aibuilder.builder.gen.VoxelDecoder.Result r = net.mcreator.aibuilder.builder.gen.VoxelDecoder.decode(gen, grid, req.sx(), req.sy(), req.sz(), style);
+		if (r.blocks().isEmpty())
+			throw new IllegalArgumentException("the voxel generator returned an empty build for \"" + req.prompt() + "\"; try another prompt or seed");
+		BlockPos origin = op.has("origin") ? pos(op, "origin") : BlockPos.ZERO;
+		for (Map.Entry<BlockPos, BlockState> e : r.blocks().entrySet())
+			put(e.getKey().offset(origin), e.getValue());
 	}
 
 	static net.minecraft.world.level.block.Rotation rotation(String r) {

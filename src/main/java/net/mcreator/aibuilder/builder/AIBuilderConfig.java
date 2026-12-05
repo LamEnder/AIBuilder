@@ -44,6 +44,11 @@ public class AIBuilderConfig {
 	public String talkModel = "";
 	public double talkTemperature = 0.7;
 	public int talkMaxTokens = 400;
+	/**
+	 * (post-study) "reasoning_effort" for chat replies only; "default" = use reasoningEffort. "none" keeps replies to about 2 s
+	 * with Qwen3.5-9B (with thinking on they took a median 37 s and often ran past talkMaxTokens; misc/eval/results/summary.csv).
+	 */
+	public String talkReasoningEffort = "none";
 	/** How many previous messages (player + Jen) are sent along as memory. */
 	public int talkHistory = 12;
 	/** Players within this many blocks of Jen also see her replies. */
@@ -52,6 +57,8 @@ public class AIBuilderConfig {
 	public boolean talkGameState = true;
 	/** Research switch S5: constrain chat replies with a JSON schema (LM Studio response_format json_schema) instead of prompt instructions only. */
 	public boolean talkSchemaOutput = false;
+	/** Roadmap Phase D (post-study): talk replies with action "build" also carry a "spec" object (kind, footprint, floors, roof, style, features, modules). */
+	public boolean talkSpec = true;
 
 	// ---- measurement ----
 	/** Random seed sent with every model request (-1 = don't send one). The benchmark harness sets it per run. */
@@ -64,6 +71,16 @@ public class AIBuilderConfig {
 	public int maxBlocks = 30000;
 	/** Largest allowed size along any axis. */
 	public int maxSize = 96;
+
+	// ---- voxel generator (roadmap Phase C, post-study; model files in config/aibuilder/generator/) ----
+	/** Use the voxel generator when it is installed: the "generate" plan op, and talk builds with a spec go straight to it (no plan model call). */
+	public boolean useGenerator = true;
+	/** MaskGIT decoding steps (0 = the value in generator.json). */
+	public int generatorSteps = 0;
+	/** Classifier-free guidance strength (0 = off). */
+	public double generatorGuidance = 2.0;
+	/** Sampling temperature for the generator's code choices. */
+	public double generatorTemperature = 1.0;
 
 	// ---- blueprint library ----
 	/** How many relevant library designs are shown to the model in full with each build request (0 = don't use the library). */

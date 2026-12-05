@@ -1,0 +1,46 @@
+{
+  "data": {
+    "voxels_dir": "../../../run/config/aibuilder/training/voxels",
+    "grid": 32,
+    "shape_classes": 30,
+    "orient_classes": 256,
+    "slot_classes": 16,
+    "strip_terrain": true,
+    "test_every": 10,
+    "text_buckets": 4096,
+    "text_tokens": 24
+  },
+  "vqvae": {
+    "embed_shape": 16,
+    "embed_orient": 8,
+    "embed_slot": 8,
+    "channels": [64, 128, 192],
+    "res_blocks": 2,
+    "code_dim": 64,
+    "codebook_size": 512,
+    "ema_decay": 0.99,
+    "commitment": 0.25,
+    "air_weight": 0.2
+  },
+  "transformer": {
+    "d_model": 384,
+    "layers": 8,
+    "heads": 6,
+    "ff_mult": 4,
+    "dropout": 0.1,
+    "decode_steps": 12
+  },
+  "train": {
+    "batch_vq": 16,
+    "batch_tf": 32,
+    "lr_vq": 3e-4,
+    "lr_tf": 4e-4,
+    "epochs_vq": 60,
+    "epochs_tf": 120,
+    "weight_decay": 0.01,
+    "amp": true,
+    "workers": 0,
+    "seed": 1000,
+    "out_dir": "runs/voxel-v1"
+  }
+}

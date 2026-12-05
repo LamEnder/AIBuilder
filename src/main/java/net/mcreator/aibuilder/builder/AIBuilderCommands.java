@@ -54,6 +54,10 @@ public final class AIBuilderCommands {
 				.then(library())
 				.then(bench())
 				.then(train())
+				.then(Commands.literal("generate").then(Commands.argument("request", StringArgumentType.greedyString())
+						.executes(c -> player(c, p -> generate(p, StringArgumentType.getString(c, "request"))))))
+				.then(Commands.literal("redstone").then(Commands.argument("logic", StringArgumentType.greedyString())
+						.executes(c -> player(c, p -> redstone(p, StringArgumentType.getString(c, "logic"))))))
 				.then(Commands.literal("undo").executes(c -> player(c, BuilderManager::undo)))
 				.then(Commands.literal("cancel").executes(c -> player(c, BuilderManager::cancel)))
 				.then(Commands.literal("retest").executes(c -> player(c, BuilderManager::retest)))
@@ -68,6 +72,7 @@ public final class AIBuilderCommands {
 					net.mcreator.aibuilder.builder.llm.LlmClient.clearModelCache();
 					net.mcreator.aibuilder.builder.llm.ModelStatus.check(c.getSource().getServer());
 					BlueprintLibrary.reload();
+					net.mcreator.aibuilder.builder.gen.VoxelGenerator.reset();
 					AIBuilderConfig cfg = AIBuilderConfig.get();
 					c.getSource().sendSuccess(() -> Component.literal("[AIBuilder] Reloaded. Model " + (cfg.model.isBlank() ? "(whatever is loaded)" : cfg.model) + " @ " + cfg.baseUrl), false);
 					return 1;
@@ -75,10 +80,60 @@ public final class AIBuilderCommands {
 				.then(Commands.argument("description", StringArgumentType.greedyString())
 						.executes(c -> player(c, p -> BuilderManager.requestBuild(p, StringArgumentType.getString(c, "description")))))
 				.executes(c -> {
-					c.getSource().sendSuccess(() -> Component.literal("Usage: /aibuild <what to build>  |  /aibuild edit <change>  |  /aibuild talk <message>  |  /aibuild library ...  |  /aibuild undo|cancel|retest|status|come|follow|stay|reload"),
+					c.getSource().sendSuccess(() -> Component.literal("Usage: /aibuild <what to build>  |  /aibuild edit <change>  |  /aibuild talk <message>  |  /aibuild generate [WxHxD] <text>  |  /aibuild redstone <out> = <logic>  |  /aibuild library ...  |  /aibuild undo|cancel|retest|status|come|follow|stay|reload"),
 							false);
 					return 1;
 				}));
+	}
+
+	/**
+	 * /aibuild generate [WxHxD] [seed=N] &lt;description&gt; - build straight from the voxel generator (no plan model, works offline).
+	 * Size is x (width) by y (height) by z (depth); default 9x8x9.
+	 */
+	private static void generate(net.minecraft.server.level.ServerPlayer p, String request) {
+		var gen = net.mcreator.aibuilder.builder.gen.VoxelGenerator.get();
+		if (gen == null) {
+			BuilderManager.say(p, "I can't: " + net.mcreator.aibuilder.builder.gen.VoxelGenerator.loadError());
+			return;
+		}
+		int[] size = {9, 8, 9};
+		long seed = net.mcreator.aibuilder.builder.gen.GeneratedBuild.newSeed();
+		java.util.List<String> words = new java.util.ArrayList<>(java.util.List.of(request.trim().split("\\s+")));
+		while (!words.isEmpty()) {
+			String w = words.get(0).toLowerCase(java.util.Locale.ROOT);
+			java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)x(\\d+)x(\\d+)").matcher(w);
+			if (m.matches()) {
+				size = new int[]{Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3))};
+			} else if (w.matches("seed=\\d+")) {
+				seed = Long.parseLong(w.substring(5));
+			} else
+				break;
+			words.remove(0);
+		}
+		String text = String.join(" ", words);
+		if (text.isBlank()) {
+			BuilderManager.say(p, "Usage: /aibuild generate [WxHxD] [seed=N] <description>, e.g. /aibuild generate 11x9x9 small spruce cabin");
+			return;
+		}
+		BuilderManager.buildGenerated(p, text, net.mcreator.aibuilder.builder.gen.GeneratedBuild.plan("generated build", text, java.util.List.of(),
+				size[0], size[1], size[2], java.util.Map.of(), seed));
+	}
+
+	/**
+	 * /aibuild redstone &lt;name&gt; = &lt;expression&gt;; ... - compile lever-to-lamp logic with the redstone compiler (no model) and
+	 * build it with truth-table tests. Example: /aibuild redstone light = a and not b
+	 */
+	private static void redstone(net.minecraft.server.level.ServerPlayer p, String logic) {
+		net.mcreator.aibuilder.builder.redstone.LogicCompiler.Result r;
+		try {
+			r = net.mcreator.aibuilder.builder.redstone.LogicCompiler.compile(net.mcreator.aibuilder.builder.redstone.LogicSpec.parseText(logic));
+		} catch (IllegalArgumentException e) {
+			BuilderManager.say(p, "I can't build that circuit: " + e.getMessage());
+			return;
+		}
+		net.mcreator.aibuilder.AibuilderMod.LOGGER.info("[AIBuilder] redstone compiler: {} -> {} gates, {} repeaters, {}x{}; {}", logic, r.gates(), r.repeaters(), r.width(), r.length(), r.netlist());
+		BuilderManager.buildComputed(p, "redstone logic: " + logic, r.planJson(),
+				"Wiring \"" + logic.trim() + "\": " + r.gates() + " torch gates, " + r.repeaters() + " repeaters, " + r.width() + "x" + r.length() + " blocks.");
 	}
 
 	private static final SuggestionProvider<CommandSourceStack> NAMES = (c, b) -> SharedSuggestionProvider.suggest(BlueprintLibrary.names(), b);
@@ -153,7 +208,10 @@ public final class AIBuilderCommands {
 		return Commands.literal("train").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
 				.then(Commands.literal("voxels").executes(c -> {
 					CommandSourceStack src = c.getSource();
-					net.mcreator.aibuilder.builder.train.VoxelExporter.exportAll(msg -> src.sendSuccess(() -> Component.literal("[AIBuilder] " + msg).withStyle(ChatFormatting.AQUA), false));
+					var server = src.getServer();
+					java.util.function.Consumer<String> say = msg -> server.execute(() -> src.sendSuccess(() -> Component.literal("[AIBuilder] " + msg).withStyle(ChatFormatting.AQUA), false));
+					if (!net.mcreator.aibuilder.builder.train.VoxelExporter.exportAllAsync(say))
+						say.accept("A voxel export is already running.");
 					return 1;
 				}).then(Commands.literal("check").executes(c -> {
 					CommandSourceStack src = c.getSource();
