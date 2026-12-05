@@ -47,3 +47,14 @@ run/config/aibuilder/teacher.json
 
 # Third-party schematics for voxel training (rights of the original builders unclear): never committed
 run/config/aibuilder/training/voxel_sources/
+
+# Phase C download cache and excluded schematics
+misc/train/voxel/cache/
+misc/train/voxel/fetch_log.txt
+misc/train/voxel/runs/
+__pycache__/
+
+# Voxel model and its training samples from third-party schematics (some marked "all rights reserved"):
+# for private use only, never committed or published
+run/config/aibuilder/generator/
+run/config/aibuilder/training/voxels/
