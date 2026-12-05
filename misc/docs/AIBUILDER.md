@@ -32,6 +32,13 @@ Run the game once. That creates `run/config/aibuilder/aibuilder.json` (in a norm
 | `idleLightDarkSpots` | while offline: put torches near you where mobs could spawn (default true) |
 | `idleTidyItems` | while offline: carry dropped items near you into the nearest chest or barrel (default true) |
 
+| `talkSpec` | (post-study branch) with action `build`, talk replies also carry a `spec` object: `{kind, footprint:[x,z], floors, roof, style:{wall,roof,floor,frame,glass,accent → block id}, features:[...], modules:[...]}`. It's optional in the schema. If the voxel generator is installed (see section 3) and the spec has no redstone `modules` and its kind isn't redstone, farm or statue, Jen builds straight from the spec with the generator, without a plan-model call. A build reply without a spec also goes to the generator when its text names no redstone (piston, lever, button, clock, farm…), with the size taken from the text ("9 by 7", "9x8x7", "two floors") or 9×8×9. Otherwise (redstone, modules, edits) the plan model builds from `prompt` or, if that's empty, a description made from the spec. Default true; set false for the study behaviour. |
+| `talkReasoningEffort` | (post-study branch) `reasoning_effort` for chat replies only; `default` = use `reasoningEffort`. Default `none`: with Qwen3.5-9B a reply then takes a median 0.8 s instead of 37 s (misc/eval/results). Builds still use `reasoningEffort`. |
+| `useGenerator` | (post-study branch) use the voxel generator when its files are in `config/aibuilder/generator/`: the `generate` plan op, talk builds with a spec, `/aibuild generate`. Default true. |
+| `generatorSteps` | MaskGIT decoding steps (0 = the value in `generator.json`) |
+| `generatorGuidance` | classifier-free guidance strength, how strongly the prompt steers the build (default 2.0; 0 = off) |
+| `generatorTemperature` | sampling temperature (default 1.0; lower = safer, more repetitive builds) |
+
 **When the model is offline** (LM Studio closed, no model loaded), Jen notices within `modelCheckSeconds`, or straight away when a request fails. She says so, and says again when it is back. Meanwhile:
 - build, edit and talk requests are answered at once instead of after a timeout; build requests list the library designs she can still build
 - simple commands keep working (`jen follow`, `stay`, `come`, `stop`, `undo`, `status`, `/aibuild library build <name>`)
@@ -48,6 +55,8 @@ The model's instructions are in `config/aibuilder/system_prompt.md`. Edit that f
 - `/aibuild a cozy spruce cabin with a porch`, or in chat: `jen, build a 2x2 piston door with a lever`
 - `/aibuild edit add a second floor` (or `jen, change the roof to dark oak`) rebuilds the last structure in place
 - `/aibuild undo`, `cancel`, `retest`, `status`, `follow`, `stay`, `reload`
+- `/aibuild generate [WxHxD] [seed=N] <description>` (post-study branch) builds straight from the voxel generator, with no model call, so it also works while LM Studio is offline. Example: `/aibuild generate 11x9x9 small spruce cabin`. Default size 9x8x9, at most 32 per axis.
+- `/aibuild redstone <name> = <logic>; ...` (post-study branch) compiles lever-to-lamp logic into torch gates and wire with no model call, builds it and runs a truth-table test. Up to 4 inputs and 4 outputs; `and`, `or`, `not`, `xor`, parentheses. Example: `/aibuild redstone light = a and not b`. Levers stand on the south side, west to east in order of first use; lamps on the north side, in output order. Circuits that would need two wires to cross are refused for now (see `misc/docs/REDSTONE.md`).
 - Right-click Jen to toggle follow / stay.
 
 The structure is placed 3 blocks in front of you, facing you, with its floor at your feet level.
@@ -78,7 +87,11 @@ Redstone is where models struggle most, so Jen has a **library of designs that a
 
 **Voxel training data** (for the voxel generator in `ROADMAP.md`; export only, Jen's building is unchanged)
 - `/aibuild train voxels` (ops) rewrites `training/voxels/library.jsonl` (library designs), `training/voxels/verified.jsonl` (from `verified_builds.jsonl`) and `training/voxels/sources.jsonl` (schematics in `training/voxel_sources/`). Accepted distillation plans are added to `training/voxels/distill.jsonl` automatically. Builds with real circuitry (wire, repeaters, comparators, redstone torches, pistons, observers) are skipped. Buttons, plates, levers and lamps in houses are kept.
-- `training/voxel_sources/` is for extra schematics used only for training. Unlike `library/`, they are never shown to the model, so adding them doesn't change Jen's behaviour. The folder is gitignored because the original builders' rights are often unclear. `hf/` holds a 23-build test set from the MIT-tagged Hugging Face dataset `Hack337/Minecraft-Schematics`.
+- `training/voxel_sources/` is for extra schematics used only for training. Unlike `library/`, they are never shown to the model, so adding them doesn't change Jen's behaviour. The folder is gitignored because the original builders' rights are often unclear. The folder holds (5 Dec 2026):
+  - `hf/`: 240 buildings from the MIT-tagged Hugging Face dataset `Hack337/Minecraft-Schematics`, fetched by `misc/train/voxel/fetch_hf.py --include-reserved` (skips anything over 32 on a side, builds with circuitry and non-buildings by name). 147 are marked "all rights reserved" by their builders: the user decided on 5 Dec 2026 that they may be used because the model is never published.
+  - `craftassist/`: 1,914 player-built houses from the CraftAssist / 3D-Craft house dataset (Meta AI, 2019; data licence not stated), converted to legacy `.schematic` by `misc/train/voxel/fetch_craftassist.py`. Prompts are only "build a small/medium/large house".
+  - Each folder's `index.jsonl` gives every file a prompt, which the export uses as the sample's prompt.
+  - **Private use only:** never publish these files, `training/voxels/sources.jsonl` or a generator trained on them (all gitignored).
 - `/aibuild train voxels check` is the round-trip check. It unpacks every sample, parses the lossless block states back, recomputes shape, orientation and slot with the exporter's rules and compares them with the stored channels, then checks that all 8 augmentations of a build have the same block count per slot. The export also checks that every state string parses back to the identical state.
 - Each build gives **8 samples**: mirror (none or `LEFT_RIGHT`, applied first) × rotation 0/90/180/270, made with Minecraft's own `BlockState.mirror/rotate`. All 8 share a `group`, so split train/test by group.
 - One JSONL line per sample:
@@ -100,6 +113,13 @@ Redstone is where models struggle most, so Jen has a **library of designs that a
 - **states**: the exact block states (lossless), for round-trip checks.
 - The export isn't capped; merging into fewer slots is done when preparing training data.
 
+**Voxel generator** (post-study branch, roadmap Phase C; code in `builder/gen/`)
+- Train it outside the game with `misc/train/voxel/` (see its README), then install it: `python export_onnx.py --run runs/voxel-v1 --install ../../../run/config/aibuilder/generator` copies `maskgit_step.onnx`, `vq_decoder.onnx` and `generator.json` into `config/aibuilder/generator/`. Run `/aibuild reload`.
+- It runs on the CPU with ONNX Runtime for Java (bundled in the mod jar, about 56 MB, by `mcreator.gradle`). Generating one build took 2.7–2.8 s (measured on this PC with the full-size model, 12 decoding steps, 4 CPU threads) and runs off the server thread.
+- Plan op: `{"op":"generate","prompt":"cozy spruce cabin","size":[x,y,z],"origin":[0,0,0],"style":{"wall":"spruce_planks","roof":"dark_oak_planks","floor":"oak_planks","frame":"spruce_log","glass":"glass","accent":"cobblestone","bed":"blue"},"tags":[...],"seed":1}`. The plan model is told about it only when the generator is installed. Other ops can follow it (they overwrite blocks), for example a redstone module. The same seed gives the same build, so edits keep the building.
+- Decoding (`VoxelDecoder`): every generated slot gets a role from its geometry, with the same rules as the export (glass = mostly panes, roof, floor, frame, then wall, then accent). The role's block comes from `style` (defaults: oak planks, spruce planks, oak log, glass, cobblestone). Each shape uses that material's variant (`oak_planks` + stairs → `oak_stairs`, else a default such as `oak_stairs`). Fixed shapes get a standard block (torch or wall torch, lantern, chest or barrel, crafting table or furnace, flower pot, ladder, chain). Redstone, plants, liquids and unknown blocks are left out. Blocks that would pop off (torches, ladders, carpets, doors) are removed, and the build is turned so the door side faces south.
+- If the files are missing or fail to load, the `generate` op reports that as a plan problem, and talk builds use the plan model as before.
+
 ## 4. How it works (code in `src/main/java/net/mcreator/aibuilder/builder/`)
 
 ```
@@ -111,7 +131,7 @@ prompt ─► LlmClient (OpenAI-compatible) ─► PlanParser ─► PlanValidat
                                                          └─ failures + observed states ─► repair prompt ─► rebuild
 ```
 
-- **Plan format** (`SystemPrompt.java`): ops `fill`, `hollow`, `walls`, `set`, `blocks`, and `layers` (a character grid, exact for redstone), plus `tests`. Coordinates use a fixed frame (+x east, +z south, front = south), so the model can use real direction names. The mod rotates everything to face the player.
+- **Plan format** (`SystemPrompt.java`): ops `fill`, `hollow`, `walls`, `set`, `blocks`, and `layers` (a character grid, exact for redstone), `module` (a library design), `generate` (the voxel generator, when installed), plus `tests`. Coordinates use a fixed frame (+x east, +z south, front = south), so the model can use real direction names. The mod rotates everything to face the player.
 - **Validator** catches the usual reasons redstone breaks: dust, repeaters or comparators without a solid block under them; torches, levers and buttons attached to nothing; tests pointing at the wrong block. It also rejects unknown blocks and invalid states.
 - **Placement order** works like a careful human builder: clear the area, place full blocks bottom-up, then partial blocks, then wiring and power sources, then pistons, observers and dispensers, and fluids last. Doors, beds and tall plants get both halves automatically.
 - **Redstone facts in the prompt were checked against the 26.1.2 source**, for example: a repeater's `facing` is its input side, an observer's `facing` is the side it watches, and a wall torch's `facing` points away from its wall.

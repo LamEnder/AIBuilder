@@ -66,8 +66,16 @@ blocks; flies if the flying update is applied) → `RedstoneTester` → repair o
   stops changing) and writes a `.meta.json` (description, tags, `rotate` from the door side) when none exists.
   Schematic imports drop air and sit on y = 0 (`Entry.trimAir`).
 
+- `gen/` (post-study): `VoxelGenerator` runs the trained voxel model (ONNX Runtime, files in `config/aibuilder/generator/`),
+  `VoxelDecoder` maps slots to blocks with a style palette, `GeneratedBuild` makes plan JSON with a `generate` op (talk specs,
+  `/aibuild generate`). ONNX Runtime is added in `mcreator.gradle` (jarJar). After changing `mcreator.gradle`, delete
+  `.gradle/configuration-cache/`: the configuration cache does not notice changes to that file.
+- `redstone/` (post-study): the redstone compiler (`misc/docs/REDSTONE.md`). `LogicSpec` parses lever-to-lamp logic,
+  `LogicCompiler` turns it into torch-NOR gates with truth-table tests, `WiringRouter` lays wire on one layer. No model;
+  `/aibuild redstone`. Circuits that need a wire crossing are refused for now.
+
 Plan frame: +x east, +z south, the front faces south. Plan ops are `fill`, `hollow`, `walls`, `set`,
-`blocks`, `layers` and `module`, plus `tests` for redstone.
+`blocks`, `layers`, `module` and `generate`, plus `tests` for redstone.
 
 ## Runtime files (dev run, under `run/`)
 - `run/config/aibuilder/aibuilder.json` holds the user's own settings: `baseUrl` `http://127.0.0.1:1234/v1`,

@@ -11,6 +11,18 @@ State of the project on 9 Nov 2026: work in progress, open items, decisions made
 |------|------------|
 | AIBUILDER.md | The mod's manual: model setup (`aibuilder.json` options), commands, blueprint library and training data, how the code works, MCreator notes, next-step ideas. |
 | ROADMAP.md | Post-study roadmap (20 Nov 2026): voxel generator, distillation export, small talk/planner model, redstone router; survival deferred. Phase A (data export) may start during the study. |
+| REDSTONE.md | Phase E design note (5 Dec 2026): redstone is compiled, not generated. Logic spec, torch-NOR gates, placement, wiring router, tests, status of the prototype. |
+
+## eval/  (roadmap Phase D: picking the small talk + planner model; branch `post-study/voxel`)
+| File | What it is |
+|------|------------|
+| planner_utterances.jsonl | 60 labelled utterances: chat (`none`), follow/stay/come/stop/undo, build with expected spec fields (kind, floors, roof, footprint, style, features), redstone builds (`modules`), edits. Not taken from the study's utterances. |
+| talk_system.md, talk_schema.json | Jen's exact talk system prompt and reply schema with the `spec` object on. Generated from the mod (`PlannerSpec.writeEvalFiles`); regenerate after changing `talk_prompt.md` or `PlannerSpec`. |
+| planner_eval.py | Sends each utterance to LM Studio and scores valid-JSON rate, action accuracy, spec field accuracy and latency. Standard-library Python. `--schema` sends the schema, `--reasoning none` turns off hidden thinking. |
+| results/ | One JSONL per run plus `summary.csv` (written by the script; never edited by hand). |
+
+## train/voxel/  (roadmap Phase C: the voxel generator, PyTorch, conda env `aibuilder`)
+See `train/voxel/README.md`. `fetch_hf.py` (download buildings from Hugging Face), `fetch_craftassist.py` (convert the CraftAssist house dataset), `data.py` (loader for `training/voxels/*.jsonl`), `model.py` (3D VQ-VAE + MaskGIT transformer), `train.py` (`--smoke`, `--estimate`, training), `export_onnx.py` (ONNX export and check; `--install` copies the model to `run/config/aibuilder/generator/` for the mod's `builder/gen/`), `config.json`. `cache/` and `runs/` are local only.
 
 ## updates/  (code update packages, unzip over the project root to apply)
 | File | What it is | Status |
