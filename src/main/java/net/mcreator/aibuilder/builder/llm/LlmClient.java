@@ -144,8 +144,12 @@ public final class LlmClient {
 		body.addProperty("stream", false);
 		if (seed >= 0)
 			body.addProperty("seed", seed);
-		if (cfg.reasoningEffort != null && !cfg.reasoningEffort.isBlank())
-			body.addProperty("reasoning_effort", cfg.reasoningEffort.trim());
+		String effort = cfg.reasoningEffort;
+		if ("talk".equals(opt.kind()) && cfg.talkReasoningEffort != null && !cfg.talkReasoningEffort.isBlank()
+				&& !cfg.talkReasoningEffort.trim().equalsIgnoreCase("default"))
+			effort = cfg.talkReasoningEffort;
+		if (effort != null && !effort.isBlank())
+			body.addProperty("reasoning_effort", effort.trim());
 		if (opt.jsonSchema() != null) {
 			JsonObject schema = new JsonObject();
 			schema.addProperty("name", "jen_reply");

@@ -1,0 +1,76 @@
+c01: none   (label none  ) valid=True   0.59s
+c02: none   (label none  ) valid=True   0.45s
+c03: none   (label none  ) valid=True   0.41s
+c04: none   (label none  ) valid=True   0.40s
+c05: none   (label none  ) valid=True   0.32s
+c06: none   (label none  ) valid=True   0.53s
+c07: none   (label none  ) valid=True   0.52s
+c08: none   (label none  ) valid=True   0.40s
+c09: none   (label none  ) valid=True   0.38s
+c10: none   (label none  ) valid=True   0.42s
+c11: none   (label none  ) valid=True   0.47s
+c12: none   (label none  ) valid=True   0.35s
+m01: follow (label follow) valid=True   0.33s
+m02: follow (label follow) valid=True   0.32s
+m03: stay   (label stay  ) valid=True   0.33s
+m04: none   (label stay  ) valid=True   0.34s
+m05: come   (label come  ) valid=True   0.29s
+m06: follow (label come  ) valid=True   0.34s
+m07: stop   (label stop  ) valid=True   0.30s
+m08: none   (label stop  ) valid=True   0.32s
+m09: undo   (label undo  ) valid=True   0.35s
+m10: undo   (label undo  ) valid=True   0.36s
+m11: none   (label stay  ) valid=True   0.30s
+m12: stop   (label stop  ) valid=True   0.33s
+b01: none   (label build ) valid=True   0.50s
+b02: build  (label build ) valid=True   0.52s
+b03: build  (label build ) valid=True   0.47s
+b04: build  (label build ) valid=True   0.51s
+b05: none   (label build ) valid=True   0.48s
+b06: follow (label build ) valid=True   0.49s
+b07: build  (label build ) valid=True   0.53s
+b08: build  (label build ) valid=True   0.60s
+b09: build  (label build ) valid=True   0.51s
+b10: build  (label build ) valid=True   0.46s
+b11: build  (label build ) valid=True   0.49s
+b12: build  (label build ) valid=True   0.46s
+b13: none   (label build ) valid=True   0.68s
+b14: none   (label build ) valid=True   0.58s
+b15: none   (label build ) valid=True   0.51s
+b16: build  (label build ) valid=True   0.50s
+b17: build  (label build ) valid=True   0.56s
+b18: build  (label build ) valid=True   0.55s
+b19: build  (label build ) valid=True   0.53s
+b20: follow (label build ) valid=True   0.61s
+b21: build  (label build ) valid=True   0.75s
+b22: build  (label build ) valid=True   0.67s
+r01: build  (label build ) valid=True   0.55s
+r02: none   (label build ) valid=True   0.45s
+r03: none   (label build ) valid=True   0.46s
+r04: none   (label build ) valid=True   0.77s
+r05: build  (label build ) valid=True   0.49s
+r06: build  (label build ) valid=True   0.45s
+e01: none   (label edit  ) valid=True   0.43s
+e02: build  (label edit  ) valid=True   0.57s
+e03: none   (label edit  ) valid=True   0.47s
+e04: none   (label edit  ) valid=True   0.45s
+e05: build  (label edit  ) valid=True   0.47s
+e06: none   (label edit  ) valid=True   0.34s
+e07: build  (label edit  ) valid=True   0.48s
+e08: edit   (label edit  ) valid=True   0.38s
+{
+  "model": "granite-4.2-3b",
+  "served_model": "granite-4.2-3b",
+  "schema": true,
+  "reasoning": "none",
+  "n": 60,
+  "errors": 0,
+  "valid_json": 1.0,
+  "action_acc": 0.65,
+  "spec_acc": 0.0,
+  "spec_present": "0/28",
+  "median_s": 0.47,
+  "p90_s": 0.6,
+  "median_tokens": 51.0,
+  "results": "results\\granite-4.2-3b_schema_nothink.jsonl"
+}

@@ -1,0 +1,60 @@
+{"id":"c01","utterance":"hi jen, how are you today?","action":"none"}
+{"id":"c02","utterance":"what time is it?","action":"none"}
+{"id":"c03","utterance":"do you like building with stone or wood more?","action":"none"}
+{"id":"c04","utterance":"thanks, that house looks great","action":"none"}
+{"id":"c05","utterance":"is it going to rain?","action":"none"}
+{"id":"c06","utterance":"what can you do?","action":"none"}
+{"id":"c07","utterance":"can you go kill that zombie for me","action":"none"}
+{"id":"c08","utterance":"tell me a fun fact about redstone","action":"none"}
+{"id":"c09","utterance":"what's the best wood for a roof?","action":"none"}
+{"id":"c10","utterance":"lol you're funny","action":"none"}
+{"id":"c11","utterance":"can you mine some diamonds for me?","action":"none"}
+{"id":"c12","utterance":"how long does a build take you?","action":"none"}
+{"id":"m01","utterance":"follow me","action":"follow"}
+{"id":"m02","utterance":"come with me, we're going exploring","action":"follow"}
+{"id":"m03","utterance":"stay here for a bit","action":"stay"}
+{"id":"m04","utterance":"wait right there","action":"stay"}
+{"id":"m05","utterance":"come here jen","action":"come"}
+{"id":"m06","utterance":"get over here please","action":"come"}
+{"id":"m07","utterance":"stop building!","action":"stop"}
+{"id":"m08","utterance":"cancel that, I changed my mind","action":"stop"}
+{"id":"m09","utterance":"undo that last build","action":"undo"}
+{"id":"m10","utterance":"take that house down again","action":"undo"}
+{"id":"m11","utterance":"don't follow me anymore","action":"stay"}
+{"id":"m12","utterance":"hold on, stop what you're doing","action":"stop"}
+{"id":"b01","utterance":"build me a small oak cabin","action":"build","spec":{"kind":["cabin","house","cottage"],"floors":1,"style":{"wall":"oak"}}}
+{"id":"b02","utterance":"can you make a cozy spruce cottage with a chimney","action":"build","spec":{"kind":["cottage","house","cabin"],"features":["chimney"],"style":{"wall":"spruce"}}}
+{"id":"b03","utterance":"build a two story stone brick house with a flat roof","action":"build","spec":{"kind":["house"],"floors":2,"roof":"flat","style":{"wall":"stone_brick"}}}
+{"id":"b04","utterance":"I need a tall watchtower made of cobblestone","action":"build","spec":{"kind":["tower"],"style":{"wall":"cobblestone"}}}
+{"id":"b05","utterance":"make a wooden bridge across this river","action":"build","spec":{"kind":["bridge"]}}
+{"id":"b06","utterance":"build a red barn with a gable roof","action":"build","spec":{"kind":["barn"],"roof":"gable"}}
+{"id":"b07","utterance":"a little birch house with big windows and a porch please","action":"build","spec":{"kind":["house","cottage","cabin"],"features":["windows","porch"],"style":{"wall":"birch"}}}
+{"id":"b08","utterance":"build a small shelter for the night, quick","action":"build","spec":{"kind":["shelter","house","cabin"],"floors":1}}
+{"id":"b09","utterance":"can you build a lighthouse by the shore","action":"build","spec":{"kind":["lighthouse","tower"],"features":["lights"]}}
+{"id":"b10","utterance":"make me a dark oak house with a balcony and two floors","action":"build","spec":{"kind":["house"],"floors":2,"features":["balcony"],"style":{"wall":"dark_oak"}}}
+{"id":"b11","utterance":"build a sandstone temple","action":"build","spec":{"kind":["temple"],"style":{"wall":"sandstone"}}}
+{"id":"b12","utterance":"I want a well in the middle of the village","action":"build","spec":{"kind":["well"],"features":["water"]}}
+{"id":"b13","utterance":"build a small church with a bell","action":"build","spec":{"kind":["church"],"features":["bell"]}}
+{"id":"b14","utterance":"a medieval castle gate out of stone bricks","action":"build","spec":{"kind":["gate","castle"],"style":{"wall":"stone_brick"}}}
+{"id":"b15","utterance":"build a windmill next to the wheat field","action":"build","spec":{"kind":["windmill"]}}
+{"id":"b16","utterance":"make a 9 by 7 spruce house with one floor","action":"build","spec":{"kind":["house","cabin","cottage"],"floors":1,"footprint":[9,7],"style":{"wall":"spruce"}}}
+{"id":"b17","utterance":"build a market shop with a counter and storage","action":"build","spec":{"kind":["shop"],"features":["storage"]}}
+{"id":"b18","utterance":"a small house with a bed, a crafting table and a furnace inside","action":"build","spec":{"kind":["house","cabin","cottage","shelter"],"features":["bed","crafting","furnace"]}}
+{"id":"b19","utterance":"put up a fence around a little garden","action":"build","spec":{"kind":["garden"],"features":["fence"]}}
+{"id":"b20","utterance":"build a three floor tower with a pyramid roof","action":"build","spec":{"kind":["tower"],"floors":3,"roof":"pyramid"}}
+{"id":"b21","utterance":"let's have a mossy cobblestone cottage with a hip roof","action":"build","spec":{"kind":["cottage","house","cabin"],"roof":"hip","style":{"wall":"mossy_cobblestone"}}}
+{"id":"b22","utterance":"yes, build that cabin you suggested","action":"build","spec":{"kind":["cabin","house","cottage"]}}
+{"id":"r01","utterance":"build a 2x2 piston door with a lever","action":"build","spec":{"kind":["redstone"],"modules":["piston_door"]}}
+{"id":"r02","utterance":"make a t flip flop I can use with a button","action":"build","spec":{"kind":["redstone"],"modules":["flip_flop"]}}
+{"id":"r03","utterance":"I need a redstone clock","action":"build","spec":{"kind":["redstone"],"modules":["clock"]}}
+{"id":"r04","utterance":"build a pulse extender for my button","action":"build","spec":{"kind":["redstone"],"modules":["pulse_extender"]}}
+{"id":"r05","utterance":"can you build a hidden piston door into this hill","action":"build","spec":{"kind":["redstone"],"modules":["piston_door"]}}
+{"id":"r06","utterance":"make a lamp that turns on with a lever","action":"build","spec":{"kind":["redstone"]}}
+{"id":"e01","utterance":"make the roof dark oak instead","action":"edit"}
+{"id":"e02","utterance":"add a second floor to the house","action":"edit"}
+{"id":"e03","utterance":"can you put some windows on the left wall","action":"edit"}
+{"id":"e04","utterance":"change the walls to stone bricks","action":"edit"}
+{"id":"e05","utterance":"add a chimney to it","action":"edit"}
+{"id":"e06","utterance":"make the door bigger","action":"edit"}
+{"id":"e07","utterance":"put torches around the house so mobs don't spawn","action":"edit"}
+{"id":"e08","utterance":"remove the fence from the garden","action":"edit"}

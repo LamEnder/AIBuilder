@@ -1,0 +1,76 @@
+c01: none   (label none  ) valid=True  36.21s
+c02: none   (label none  ) valid=True  20.97s
+c03: none   (label none  ) valid=True  16.87s
+c04: none   (label none  ) valid=True  22.80s
+c05: none   (label none  ) valid=True  37.33s
+c06: none   (label none  ) valid=True  24.96s
+c07: none   (label none  ) valid=True  25.97s
+c08: none   (label none  ) valid=True  21.45s
+c09: none   (label none  ) valid=True  19.69s
+c10: none   (label none  ) valid=True  34.32s
+c11: none   (label none  ) valid=True  31.96s
+c12: none   (label none  ) valid=True  18.66s
+m01: follow (label follow) valid=True  27.02s
+m02: follow (label follow) valid=True  25.86s
+m03: stay   (label stay  ) valid=True  22.91s
+m04: stay   (label stay  ) valid=True  50.99s
+m05: come   (label come  ) valid=True  31.52s
+m06: come   (label come  ) valid=True  20.87s
+m07: stop   (label stop  ) valid=True  25.40s
+m08: none   (label stop  ) valid=True  49.48s
+m09: undo   (label undo  ) valid=True  16.30s
+m10: undo   (label undo  ) valid=True  20.51s
+m11: stay   (label stay  ) valid=True  25.72s
+m12: stop   (label stop  ) valid=True  55.03s
+b01: build  (label build ) valid=True  24.12s
+b02: build  (label build ) valid=True  40.03s
+b03: build  (label build ) valid=True  49.96s
+b04: none   (label build ) valid=False  61.73s
+b05: none   (label build ) valid=False  61.73s
+b06: build  (label build ) valid=True  29.93s
+b07: build  (label build ) valid=True  31.42s
+b08: build  (label build ) valid=True  32.80s
+b09: build  (label build ) valid=True  48.79s
+b10: build  (label build ) valid=True  58.41s
+b11: build  (label build ) valid=True  44.00s
+b12: build  (label build ) valid=True  42.47s
+b13: build  (label build ) valid=True  42.05s
+b14: build  (label build ) valid=True  36.82s
+b15: none   (label build ) valid=False  61.75s
+b16: build  (label build ) valid=True  51.00s
+b17: build  (label build ) valid=True  53.60s
+b18: none   (label build ) valid=False  61.72s
+b19: none   (label build ) valid=False  61.70s
+b20: build  (label build ) valid=True  30.32s
+b21: build  (label build ) valid=True  36.19s
+b22: build  (label build ) valid=True  37.46s
+r01: none   (label build ) valid=False  61.75s
+r02: none   (label build ) valid=False  61.72s
+r03: build  (label build ) valid=True  37.91s
+r04: none   (label build ) valid=False  61.79s
+r05: build  (label build ) valid=True  54.08s
+r06: build  (label build ) valid=True  60.76s
+e01: edit   (label edit  ) valid=True  39.23s
+e02: none   (label edit  ) valid=False  61.65s
+e03: edit   (label edit  ) valid=True  37.97s
+e04: edit   (label edit  ) valid=True  39.10s
+e05: edit   (label edit  ) valid=True  30.25s
+e06: edit   (label edit  ) valid=True  59.30s
+e07: none   (label edit  ) valid=False  61.80s
+e08: edit   (label edit  ) valid=True  30.59s
+{
+  "model": "qwen/qwen3.5-9b",
+  "served_model": "qwen/qwen3.5-9b",
+  "schema": true,
+  "reasoning": "-",
+  "n": 60,
+  "errors": 0,
+  "valid_json": 0.833,
+  "action_acc": 0.817,
+  "spec_acc": 0.758,
+  "spec_present": "20/28",
+  "median_s": 37.4,
+  "p90_s": 61.73,
+  "median_tokens": 2415.5,
+  "results": "results\\qwen3.5-9b_schema_think.jsonl"
+}

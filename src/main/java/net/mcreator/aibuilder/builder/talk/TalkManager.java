@@ -41,7 +41,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * plus [Events] that happened since the last turn. Jen says the "reply" and carries out an optional "action".
  */
 public final class TalkManager {
-	public record Reply(String text, @Nullable String action, @Nullable String argument) {
+	public record Reply(String text, @Nullable String action, @Nullable String argument, @Nullable JsonObject spec) {
 	}
 
 	/** Events per Jen since the last talk turn (finished builds, failed tests...), sent once and then cleared. */
@@ -84,7 +84,7 @@ public final class TalkManager {
 		Deque<Message> history = HISTORY.computeIfAbsent(jenId, k -> new ArrayDeque<>());
 		Message userTurn = Message.user(userMessage(player, jen, message));
 		List<Message> msgs = new ArrayList<>();
-		msgs.add(Message.system(AIBuilderConfig.talkPrompt()));
+		msgs.add(Message.system(systemPrompt()));
 		msgs.addAll(history);
 		msgs.add(userTurn);
 
@@ -147,6 +147,20 @@ public final class TalkManager {
 
 	/** JSON schema for a talk reply: {"reply": string, "action": one of {@link #ACTIONS}, "prompt": string}. Used when talkSchemaOutput (S5) is on. */
 	public static JsonObject replySchema() {
+		return replySchema(AIBuilderConfig.get().talkSpec);
+	}
+
+	/** The talk system prompt: talk_prompt.md, plus the spec instructions (Phase D) when {@code withSpec}. */
+	public static String systemPrompt() {
+		return systemPrompt(AIBuilderConfig.get().talkSpec);
+	}
+
+	public static String systemPrompt(boolean withSpec) {
+		return AIBuilderConfig.talkPrompt() + (withSpec ? PlannerSpec.PROMPT_SECTION : "");
+	}
+
+	/** {@code withSpec}: adds the optional "spec" object (not required, so non-build replies stay short). */
+	public static JsonObject replySchema(boolean withSpec) {
 		JsonObject str = new JsonObject();
 		str.addProperty("type", "string");
 		JsonObject action = new JsonObject();
@@ -158,6 +172,8 @@ public final class TalkManager {
 		props.add("reply", str);
 		props.add("action", action);
 		props.add("prompt", str.deepCopy());
+		if (withSpec)
+			props.add("spec", PlannerSpec.schema());
 		JsonArray required = new JsonArray();
 		required.add("reply");
 		required.add("action");
@@ -190,7 +206,7 @@ public final class TalkManager {
 	}
 
 	public static java.util.concurrent.CompletableFuture<Evaluation> evaluate(ServerPlayer player, JenEntity jen, String utterance, @Nullable String tag) {
-		List<Message> msgs = List.of(Message.system(AIBuilderConfig.talkPrompt()), Message.user(userMessage(player, jen, utterance, false)));
+		List<Message> msgs = List.of(Message.system(systemPrompt()), Message.user(userMessage(player, jen, utterance, false)));
 		return LlmClient.complete(msgs, LlmClient.Options.forTalking().withTag(tag)).thenApply(c -> {
 			Reply r = parseReply(c.text());
 			boolean valid = formatValid(c.text());
@@ -248,7 +264,7 @@ public final class TalkManager {
 	public static Reply parseReply(String raw) {
 		JsonObject o = asObject(raw);
 		if (o == null)
-			return new Reply(clean(raw), null, null);
+			return new Reply(clean(raw), null, null, null);
 		// unwrap transport envelopes
 		for (int depth = 0; depth < 3; depth++) {
 			JsonObject inner = null;
@@ -260,7 +276,7 @@ public final class TalkManager {
 				String content = inner.get("content").getAsString();
 				JsonObject parsed = asObject(content);
 				if (parsed == null)
-					return new Reply(clean(content), null, null);
+					return new Reply(clean(content), null, null, null);
 				o = parsed;
 				continue;
 			}
@@ -283,7 +299,8 @@ public final class TalkManager {
 			arg = o.getAsJsonArray("targets").get(0).getAsString();
 		if (text == null)
 			text = action != null ? "Okay." : clean(raw);
-		return new Reply(clean(text), action == null || action.isBlank() || action.equalsIgnoreCase("none") ? null : action.toLowerCase(Locale.ROOT).trim(), arg);
+		return new Reply(clean(text), action == null || action.isBlank() || action.equalsIgnoreCase("none") ? null : action.toLowerCase(Locale.ROOT).trim(), arg,
+				PlannerSpec.specOf(o));
 	}
 
 	private static void perform(ServerPlayer player, UUID jenId, Reply r) {
@@ -302,8 +319,25 @@ public final class TalkManager {
 			case "stop", "cancel" -> BuilderManager.cancel(player);
 			case "undo" -> BuilderManager.undo(player);
 			case "build" -> {
+				// Phase D: a spec goes to the voxel generator when it is installed and suits the request (no redstone modules);
+				// otherwise the plan model builds from the prompt text
+				if (r.spec() != null) {
+					AibuilderMod.LOGGER.info("[AIBuilder] talk spec: {}", r.spec());
+					if (arg.isEmpty() || arg.equalsIgnoreCase("player"))
+						arg = PlannerSpec.describe(r.spec());
+					if (net.mcreator.aibuilder.builder.gen.GeneratedBuild.suits(r.spec())) {
+						BuilderManager.buildGenerated(player, arg, net.mcreator.aibuilder.builder.gen.GeneratedBuild.fromSpec(r.spec(), arg,
+								net.mcreator.aibuilder.builder.gen.GeneratedBuild.newSeed()));
+						return;
+					}
+				}
 				if (arg.isEmpty() || arg.equalsIgnoreCase("player"))
 					note(jenId, "Action build needs a description in \"prompt\".");
+				else if (r.spec() == null && net.mcreator.aibuilder.builder.gen.GeneratedBuild.suitsText(arg))
+					// no spec: still use the generator for ordinary buildings (size from the text or a default), so only
+					// redstone and edits wait on a full plan-model call
+					BuilderManager.buildGenerated(player, arg, net.mcreator.aibuilder.builder.gen.GeneratedBuild.fromText(arg,
+							net.mcreator.aibuilder.builder.gen.GeneratedBuild.newSeed()));
 				else
 					BuilderManager.requestBuild(player, arg);
 			}

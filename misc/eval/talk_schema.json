@@ -1,0 +1,154 @@
+{
+  "type": "object",
+  "properties": {
+    "reply": {
+      "type": "string"
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "none",
+        "follow",
+        "stay",
+        "come",
+        "stop",
+        "undo",
+        "build",
+        "edit"
+      ]
+    },
+    "prompt": {
+      "type": "string"
+    },
+    "spec": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "house",
+            "cabin",
+            "cottage",
+            "tower",
+            "bridge",
+            "barn",
+            "shop",
+            "church",
+            "temple",
+            "castle",
+            "wall",
+            "gate",
+            "well",
+            "windmill",
+            "lighthouse",
+            "shelter",
+            "farm",
+            "garden",
+            "statue",
+            "redstone",
+            "other"
+          ]
+        },
+        "footprint": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 3,
+            "maximum": 32
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "floors": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4
+        },
+        "roof": {
+          "type": "string",
+          "enum": [
+            "gable",
+            "hip",
+            "flat",
+            "dome",
+            "pyramid",
+            "none"
+          ]
+        },
+        "style": {
+          "type": "object",
+          "properties": {
+            "wall": {
+              "type": "string"
+            },
+            "roof": {
+              "type": "string"
+            },
+            "floor": {
+              "type": "string"
+            },
+            "frame": {
+              "type": "string"
+            },
+            "glass": {
+              "type": "string"
+            },
+            "accent": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "door",
+              "windows",
+              "chimney",
+              "porch",
+              "balcony",
+              "fence",
+              "garden",
+              "path",
+              "bed",
+              "storage",
+              "crafting",
+              "furnace",
+              "lights",
+              "stairs",
+              "basement",
+              "second_floor",
+              "tower",
+              "bell",
+              "water"
+            ]
+          }
+        },
+        "modules": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "footprint",
+        "floors",
+        "roof",
+        "style",
+        "features",
+        "modules"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "reply",
+    "action",
+    "prompt"
+  ],
+  "additionalProperties": false
+}

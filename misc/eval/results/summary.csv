@@ -1,0 +1,11 @@
+model,served_model,schema,reasoning,n,errors,valid_json,action_acc,spec_acc,spec_present,median_s,p90_s,median_tokens,results
+qwen/qwen3.5-9b,qwen/qwen3.5-9b,True,none,3,0,1.0,1.0,0,0/0,0.79,3.83,41,results\smoke.jsonl
+qwen/qwen3.5-9b,qwen/qwen3.5-9b,True,none,60,0,1.0,0.9,0.848,23/28,2.17,2.75,127.5,results\qwen3.5-9b_schema_nothink.jsonl
+google/gemma-4-e4b,google/gemma-4-e4b,True,none,60,0,1.0,0.867,0.955,27/28,1.88,2.86,141.0,results\gemma-4-e4b_schema_nothink.jsonl
+qwen/qwen3.5-9b,qwen/qwen3.5-9b,True,-,60,0,0.833,0.817,0.758,20/28,37.4,61.73,2415.5,results\qwen3.5-9b_schema_think.jsonl
+qwen3.5-2b,qwen3.5-2b,True,none,60,0,1.0,0.667,0.015,1/28,0.35,0.46,45.5,results\qwen3.5-2b_schema_nothink.jsonl
+qwen3.5-4b,qwen3.5-4b,True,none,60,0,1.0,0.8,0.667,20/28,1.33,1.7,111.0,results\qwen3.5-4b_schema_nothink.jsonl
+granite-4.2-3b,granite-4.2-3b,True,none,60,0,1.0,0.65,0.0,0/28,0.47,0.6,51.0,results\granite-4.2-3b_schema_nothink.jsonl
+granite-4.0-h-micro,granite-4.0-h-micro,True,none,60,0,1.0,0.783,0.076,2/28,0.69,1.12,67.5,results\granite-4.0-h-micro_schema_nothink.jsonl
+gemma-4-e2b-it,gemma-4-e2b-it,True,none,60,0,1.0,0.667,0.47,13/28,0.47,1.53,46.5,results\gemma-4-e2b-it_schema_nothink.jsonl
+qwen/qwen3.5-9b,qwen/qwen3.5-9b,False,none,60,0,1.0,0.9,0.848,24/28,0.82,2.64,45.0,results\qwen3.5-9b_noschema_nothink.jsonl

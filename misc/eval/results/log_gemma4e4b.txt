@@ -1,0 +1,76 @@
+c01: none   (label none  ) valid=True  19.63s
+c02: none   (label none  ) valid=True   0.69s
+c03: none   (label none  ) valid=True   0.84s
+c04: none   (label none  ) valid=True   0.69s
+c05: none   (label none  ) valid=True   2.42s
+c06: none   (label none  ) valid=True   0.77s
+c07: none   (label none  ) valid=True   0.77s
+c08: none   (label none  ) valid=True   0.76s
+c09: none   (label none  ) valid=True   0.80s
+c10: none   (label none  ) valid=True   0.66s
+c11: none   (label none  ) valid=True   0.73s
+c12: none   (label none  ) valid=True   0.72s
+m01: follow (label follow) valid=True   0.98s
+m02: follow (label follow) valid=True   0.63s
+m03: stay   (label stay  ) valid=True   0.58s
+m04: none   (label stay  ) valid=True   1.22s
+m05: come   (label come  ) valid=True   0.84s
+m06: none   (label come  ) valid=True   0.63s
+m07: undo   (label stop  ) valid=True   1.41s
+m08: none   (label stop  ) valid=True   1.23s
+m09: undo   (label undo  ) valid=True   0.98s
+m10: undo   (label undo  ) valid=True   1.92s
+m11: none   (label stay  ) valid=True   2.56s
+m12: none   (label stop  ) valid=True   0.70s
+b01: none   (label build ) valid=True   0.70s
+b02: build  (label build ) valid=True   2.61s
+b03: build  (label build ) valid=True   2.65s
+b04: build  (label build ) valid=True   2.67s
+b05: build  (label build ) valid=True   2.35s
+b06: build  (label build ) valid=True   2.64s
+b07: build  (label build ) valid=True   2.79s
+b08: build  (label build ) valid=True   2.59s
+b09: build  (label build ) valid=True   2.68s
+b10: build  (label build ) valid=True   2.95s
+b11: build  (label build ) valid=True   2.60s
+b12: build  (label build ) valid=True   2.38s
+b13: build  (label build ) valid=True   2.63s
+b14: build  (label build ) valid=True   2.08s
+b15: build  (label build ) valid=True   2.49s
+b16: build  (label build ) valid=True   2.82s
+b17: build  (label build ) valid=True   2.92s
+b18: build  (label build ) valid=True   2.87s
+b19: build  (label build ) valid=True   1.99s
+b20: build  (label build ) valid=True   2.77s
+b21: build  (label build ) valid=True   2.67s
+b22: build  (label build ) valid=True   2.53s
+r01: build  (label build ) valid=True   1.87s
+r02: build  (label build ) valid=True   1.79s
+r03: build  (label build ) valid=True   2.28s
+r04: build  (label build ) valid=True   1.71s
+r05: build  (label build ) valid=True   1.89s
+r06: build  (label build ) valid=True   1.80s
+e01: edit   (label edit  ) valid=True   1.29s
+e02: edit   (label edit  ) valid=True   1.56s
+e03: edit   (label edit  ) valid=True   1.65s
+e04: edit   (label edit  ) valid=True   3.01s
+e05: edit   (label edit  ) valid=True   1.26s
+e06: edit   (label edit  ) valid=True   1.27s
+e07: edit   (label edit  ) valid=True   2.14s
+e08: none   (label edit  ) valid=True   4.15s
+{
+  "model": "google/gemma-4-e4b",
+  "served_model": "google/gemma-4-e4b",
+  "schema": true,
+  "reasoning": "none",
+  "n": 60,
+  "errors": 0,
+  "valid_json": 1.0,
+  "action_acc": 0.867,
+  "spec_acc": 0.955,
+  "spec_present": "27/28",
+  "median_s": 1.88,
+  "p90_s": 2.86,
+  "median_tokens": 141.0,
+  "results": "results\\gemma-4-e4b_schema_nothink.jsonl"
+}
