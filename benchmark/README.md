@@ -83,7 +83,7 @@ S2 = `runRedstoneTests` (in-world truth-table tests of compiled circuits), S4 = 
 - `plan_file`, `log_files` (the run's model logs in `run/logs/aibuilder/`), `started_at`.
 
 ## Logging of every model call (also outside the benchmark)
-- `run/logs/aibuilder/calls.csv`: one row per call with kind (talk, spec_edit), run tag,
+- `run/logs/aibuilder/calls.csv`: one row per call with kind (talk, spec_edit, compact), run tag,
   requested and reported model, status, latency in ms, prompt and completion tokens, finish reason, seed,
   log file.
 - Each `run/logs/aibuilder/*.md` log ends with a `## metrics` section with the same values.

@@ -32,9 +32,10 @@ import java.util.function.Consumer;
  * /aibuild &lt;description&gt;      design + build something in front of you
  * /aibuild edit &lt;change&gt;      change the last build ("add a second floor")
  * /aibuild talk &lt;message&gt;     talk to Jen (same LM Studio / OpenAI-compatible server)
- * /aibuild library ...         blueprint library: list, info, build, learn, record, describe, export
+ * /aibuild library ...         blueprint library: list, info, build, learn, record, describe
+ * /aibuild memory [clear]       show or reset Jen's memory note of earlier conversation
  * /aibuild undo | cancel | retest | status | come | follow | stay
- * /aibuild reload               reload config/aibuilder/*.json + system_prompt.md (ops only)
+ * /aibuild reload               reload config/aibuilder/aibuilder.json + talk_prompt.md (ops only)
  */
 public final class AIBuilderCommands {
 	private AIBuilderCommands() {
@@ -64,6 +65,8 @@ public final class AIBuilderCommands {
 				.then(Commands.literal("follow").executes(c -> player(c, p -> BuilderManager.setFollow(p, true))))
 				.then(Commands.literal("stay").executes(c -> player(c, p -> BuilderManager.setFollow(p, false))))
 				.then(Commands.literal("status").executes(c -> player(c, p -> BuilderManager.say(p, BuilderManager.status(p)))))
+				.then(Commands.literal("memory").executes(c -> player(c, AIBuilderCommands::showMemory))
+						.then(Commands.literal("clear").executes(c -> player(c, AIBuilderCommands::clearMemory))))
 				.then(Commands.literal("reload").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS)).executes(c -> {
 					AIBuilderConfig.reload();
 					AIBuilderConfig.talkPrompt();
@@ -78,7 +81,7 @@ public final class AIBuilderCommands {
 				.then(Commands.argument("description", StringArgumentType.greedyString())
 						.executes(c -> player(c, p -> BuilderManager.requestBuild(p, StringArgumentType.getString(c, "description")))))
 				.executes(c -> {
-					c.getSource().sendSuccess(() -> Component.literal("Usage: /aibuild <what to build>  |  /aibuild edit <change>  |  /aibuild talk <message>  |  /aibuild generate [WxHxD] <text>  |  /aibuild redstone <out> = <logic>  |  /aibuild library ...  |  /aibuild undo|cancel|retest|status|come|follow|stay|reload"),
+					c.getSource().sendSuccess(() -> Component.literal("Usage: /aibuild <what to build>  |  /aibuild edit <change>  |  /aibuild talk <message>  |  /aibuild generate [WxHxD] <text>  |  /aibuild redstone <out> = <logic>  |  /aibuild library ...  |  /aibuild memory [clear]  |  /aibuild undo|cancel|retest|status|come|follow|stay|reload"),
 							false);
 					return 1;
 				}));
@@ -274,6 +277,30 @@ public final class AIBuilderCommands {
 			c.getSource().sendFailure(Component.literal("[AIBuilder] Could not save: " + ex.getMessage()));
 		}
 		return 1;
+	}
+
+	private static void showMemory(ServerPlayer p) {
+		net.mcreator.aibuilder.entity.JenEntity jen = BuilderManager.findOwnedJen(p);
+		if (jen == null) {
+			BuilderManager.say(p, "I'm not working for you right now, so there's no memory to show.");
+			return;
+		}
+		String note = net.mcreator.aibuilder.builder.talk.TalkMemory.note(jen);
+		int ctx = net.mcreator.aibuilder.builder.llm.ContextWindow.tokens();
+		p.sendSystemMessage(Component.literal("[Jen's memory] " + (note.isBlank() ? "(empty: nothing has been summarized yet)" : note)).withStyle(net.minecraft.ChatFormatting.GRAY));
+		p.sendSystemMessage(Component.literal("Context: " + ctx + " tokens" + (net.mcreator.aibuilder.builder.llm.ContextWindow.reported() ? " (reported by the server)" : " (config contextTokens)")
+				+ ", compact at " + Math.round(AIBuilderConfig.get().compactAt * 100) + "%, keep " + AIBuilderConfig.get().talkKeepTurns + " turns.").withStyle(net.minecraft.ChatFormatting.GRAY));
+	}
+
+	private static void clearMemory(ServerPlayer p) {
+		net.mcreator.aibuilder.entity.JenEntity jen = BuilderManager.findOwnedJen(p);
+		if (jen == null) {
+			BuilderManager.say(p, "I'm not working for you right now.");
+			return;
+		}
+		net.mcreator.aibuilder.builder.talk.TalkMemory.clear(jen);
+		net.mcreator.aibuilder.builder.talk.TalkManager.clearHistory(jen.getUUID());
+		BuilderManager.say(p, "Done, I've forgotten our earlier conversations.");
 	}
 
 	private static int player(CommandContext<CommandSourceStack> c, Consumer<ServerPlayer> action) throws CommandSyntaxException {

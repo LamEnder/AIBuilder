@@ -236,6 +236,26 @@ public final class LlmClient {
 		}
 	}
 
+	/**
+	 * The result of a talk-history compaction, as an extra calls.csv row after the summary call's own row: kind "compact",
+	 * status "applied", tag "before=N after=M turns=K" (prompt tokens of the conversation before and after, estimated
+	 * from the text unless the server reported them, and the number of turns folded into the memory note).
+	 */
+	public static synchronized void logCompaction(String model, int before, int after, int turns) {
+		try {
+			Path dir = Path.of("logs", "aibuilder");
+			Files.createDirectories(dir);
+			Path file = dir.resolve("calls.csv");
+			if (!Files.exists(file))
+				Files.writeString(file, CALLS_HEADER, StandardCharsets.UTF_8);
+			String row = String.join(",", csv(LocalDateTime.now().toString()), "compact", csv("before=" + before + " after=" + after + " turns=" + turns), csv(model), "",
+					"applied", "", "", "", "", "", "", "") + "\n";
+			Files.writeString(file, row, StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.APPEND);
+		} catch (Exception e) {
+			AibuilderMod.LOGGER.warn("[AIBuilder] Could not write calls.csv", e);
+		}
+	}
+
 	/** Quotes a CSV field if needed. Null becomes empty. */
 	public static String csv(@Nullable Object v) {
 		if (v == null)

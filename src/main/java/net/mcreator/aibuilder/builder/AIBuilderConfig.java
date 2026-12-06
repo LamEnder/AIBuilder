@@ -42,8 +42,15 @@ public class AIBuilderConfig {
 	 * (with thinking on they took a median 37 s and often ran past talkMaxTokens; misc/eval/results/summary.csv).
 	 */
 	public String talkReasoningEffort = "none";
-	/** How many previous messages (player + Jen) are sent along as memory. */
-	public int talkHistory = 12;
+	/**
+	 * How many recent turns (player message + Jen's answer) are sent word for word. Older turns are folded into Jen's memory
+	 * note by a short summary call (kind "compact"); the last 4 turns are never summarized.
+	 */
+	public int talkKeepTurns = 10;
+	/** Context length to plan with when the server doesn't report the loaded one (LM Studio: GET /api/v0/models). */
+	public int contextTokens = 8192;
+	/** Compact the talk history when a call's prompt used more than this share of the context. */
+	public double compactAt = 0.6;
 	/** Players within this many blocks of Jen also see her replies. */
 	public int talkHearingRadius = 32;
 	/** Research switch S4: send the [Game state] note (time, weather, biome, Jen's activity, nearby mobs, recent events) with each chat message. */

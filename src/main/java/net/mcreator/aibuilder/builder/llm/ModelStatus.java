@@ -103,6 +103,7 @@ public final class ModelStatus {
 			} else {
 				s = State.ONLINE;
 				why = "";
+				ContextWindow.refresh(); // the loaded context length can change when the model is reloaded
 			}
 			checking = false;
 			server.execute(() -> set(server, s, why));

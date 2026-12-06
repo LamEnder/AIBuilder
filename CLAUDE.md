@@ -62,7 +62,9 @@ then repaints (`Mode.OVERLAY`, style only, same seed) or regenerates (`Mode.REPL
 - `AIBuilderConfig`: JSON config.
 - `JenRegistry`: one Jen per world (SavedData).
 - `talk/`: chat replies as `{reply, action, prompt, spec}` (`PlannerSpec` holds the spec schema and the edit prompt).
-  Sends the last messages and a game-state note. In a benchmark run (session has a `RunTrace`) a turn is isolated.
+  Sends a memory note + the last `talkKeepTurns` turns and a game-state note. `TalkMemory` folds old turns into the note
+  (kind `compact`, at `compactAt` of the context from `llm/ContextWindow`; hard guard at 0.85) and stores it on Jen (data
+  attachment, `/aibuild memory [clear]`). In a benchmark run (session has a `RunTrace`) a turn is isolated: no history, no note.
 - Offline fallback: `llm/ModelStatus` checks `GET /models` every `modelCheckSeconds` and is updated by every
   real call; while OFFLINE (`fallbackActive()`, never during a benchmark) requests
   get quick answers and `goals/JenIdleGoal` runs (stay near owner, look at players, tidy items, torches).

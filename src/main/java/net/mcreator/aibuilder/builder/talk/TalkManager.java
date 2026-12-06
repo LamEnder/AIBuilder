@@ -17,6 +17,7 @@ import net.minecraft.world.phys.AABB;
 import net.mcreator.aibuilder.AibuilderMod;
 import net.mcreator.aibuilder.builder.AIBuilderConfig;
 import net.mcreator.aibuilder.builder.BuilderManager;
+import net.mcreator.aibuilder.builder.llm.ContextWindow;
 import net.mcreator.aibuilder.builder.llm.LlmClient;
 import net.mcreator.aibuilder.builder.llm.LlmClient.Message;
 import net.mcreator.aibuilder.entity.JenEntity;
@@ -90,19 +91,38 @@ public final class TalkManager {
 			BuilderManager.say(player, "One second, I'm still thinking about what you said...");
 			return;
 		}
-		AIBuilderConfig cfg = AIBuilderConfig.get();
 		net.mcreator.aibuilder.builder.bench.RunTrace trace = BuilderManager.session(jen).trace();
 		boolean isolated = trace != null;
 		if (isolated)
 			FEEDBACK.remove(jenId); // events of earlier benchmark runs must not leak into this one
 		Deque<Message> history = isolated ? new ArrayDeque<>() : HISTORY.computeIfAbsent(jenId, k -> new ArrayDeque<>());
 		String said = buildIntent ? message + "\n(" + player.getName().getString() + " used the build command: answer with action \"build\" and a spec.)" : message;
-		List<Message> msgs = new ArrayList<>();
-		msgs.add(Message.system(systemPrompt()));
-		msgs.addAll(history);
-		msgs.add(Message.user(userMessage(player, jen, said)));
-
+		String userMsg = userMessage(player, jen, said); // consumes the pending events once
 		MinecraftServer server = player.level().getServer();
+		// hard guard: a prompt over 0.85 of the context is compacted first, then trimmed (it must never overflow)
+		java.util.function.Supplier<List<Message>> build = () -> {
+			List<Message> m = new ArrayList<>();
+			m.add(Message.system(systemPrompt() + (isolated ? "" : TalkMemory.promptSection(jen))));
+			m.addAll(history);
+			m.add(Message.user(userMsg));
+			return m;
+		};
+		int estimate = ContextWindow.estimate(build.get());
+		if (!isolated && estimate > TalkMemory.hardLimit())
+			TalkMemory.compact(server, jen, history, estimate, "guard").whenComplete((v, e) -> send(server, player, jen, message, history, build, trace));
+		else
+			send(server, player, jen, message, history, build, trace);
+	}
+
+	private static void send(MinecraftServer server, ServerPlayer player, JenEntity jen, String message, Deque<Message> history,
+			java.util.function.Supplier<List<Message>> build, net.mcreator.aibuilder.builder.bench.@Nullable RunTrace trace) {
+		UUID jenId = jen.getUUID();
+		boolean isolated = trace != null;
+		AIBuilderConfig cfg = AIBuilderConfig.get();
+		int dropped = TalkMemory.trimToFit(history, build);
+		if (dropped > 0)
+			AibuilderMod.LOGGER.info("[AIBuilder] talk memory: dropped the {} oldest turns so the prompt fits {} tokens", dropped, TalkMemory.hardLimit());
+		List<Message> msgs = build.get();
 		LlmClient.complete(msgs, LlmClient.Options.forTalking().withTag(trace == null ? null : trace.runId)).whenComplete((call, err) -> server.execute(() -> {
 			IN_FLIGHT.remove(jenId);
 			if (err != null) {
@@ -129,7 +149,11 @@ public final class TalkManager {
 				answer.addProperty("reply", reply.text());
 				answer.addProperty("action", reply.action() == null ? "none" : reply.action());
 				history.addLast(Message.assistant(answer.toString()));
-				while (history.size() > Math.max(0, cfg.talkHistory))
+				TalkMemory.recordPromptTokens(jenId, call.tokensIn(), msgs);
+				if (TalkMemory.wantsCompaction(jenId, history))
+					TalkMemory.compact(server, jen, history, Math.max(call.tokensIn(), ContextWindow.estimate(build.get())), "after turn");
+				// if compaction keeps failing, don't let the history grow without bound
+				while (history.size() > 4 * Math.max(TalkMemory.KEEP_ALWAYS, cfg.talkKeepTurns) && !TalkMemory.compacting(jenId))
 					history.removeFirst();
 			}
 			JenEntity now = BuilderManager.findOwnedJen(player);
@@ -139,6 +163,11 @@ public final class TalkManager {
 			else if (trace != null)
 				trace.route("no_build");
 		}));
+	}
+
+	/** Forgets the word-for-word conversation of this Jen (the memory note is cleared separately). */
+	public static void clearHistory(UUID jenId) {
+		HISTORY.remove(jenId);
 	}
 
 	// ------------------------------------------------------------------ request

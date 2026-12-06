@@ -32,6 +32,9 @@ Run the game once. That creates `run/config/aibuilder/aibuilder.json` (in a norm
 | `idleLightDarkSpots` | while offline: put torches near you where mobs could spawn (default true) |
 | `idleTidyItems` | while offline: carry dropped items near you into the nearest chest or barrel (default true) |
 | `talkReasoningEffort` | `reasoning_effort` sent with every call; `default` = don't send it. Default `none`: with Qwen3.5-9B a reply then takes a median 0.8 s instead of 37 s (misc/eval/results). |
+| `talkKeepTurns` | recent turns (your message + Jen's answer) sent word for word (default 10). Older turns are folded into Jen's memory note. Replaces `talkHistory`. |
+| `contextTokens` | context length to plan with if the server doesn't report it (default 8192; LM Studio reports the loaded length itself) |
+| `compactAt` | fold old turns into the memory note when a call's prompt used more than this share of the context (default 0.6) |
 | `generatorSteps` | MaskGIT decoding steps (0 = the value in `generator.json`) |
 | `generatorGuidance` | classifier-free guidance strength, how strongly the prompt steers the build (default 2.0; 0 = off) |
 | `generatorTemperature` | sampling temperature (default 1.0; lower = safer, more repetitive builds) |
@@ -41,6 +44,8 @@ Run the game once. That creates `run/config/aibuilder/aibuilder.json` (in a norm
 - simple commands keep working (`jen follow`, `stay`, `come`, `stop`, `undo`, `status`, `/aibuild library build <name>`)
 - while she has nothing to build she stays within about 5 blocks of you, looks at nearby players, carries dropped items into a nearby chest or barrel, and puts torches on dark spots near you (at most one every 10 s). In "stay" mode she only looks around.
 `/aibuild status` shows whether the model is online.
+
+**Long conversations** (`talk/TalkMemory`): Jen keeps a short memory note per Jen (who you are, what was built where, open requests, preferences) plus the last `talkKeepTurns` turns. When a prompt passes `compactAt` of the context, or more turns pile up, one short summary call (no schema, at most 200 tokens) folds the oldest turns into the note; the last 4 turns are never summarized. Before every call a size guard (characters / 3.5) compacts first if the prompt is over 85% of the context, then drops the oldest turns, so a call never overflows. The note is saved on Jen and survives restarts: `/aibuild memory` shows it, `/aibuild memory clear` resets it (and the recent turns). Compactions are logged in `logs/aibuilder/calls.csv` as kind `compact` (the summary call, then an `applied` row with tokens before/after).
 
 Jen's personality and reply rules are in `config/aibuilder/talk_prompt.md`; the spec part of the prompt is added from the code (`talk/PlannerSpec`). Edit the .md file, then run `/aibuild reload` (no recompiling needed). Every request and answer is logged under `logs/aibuilder/`. `system_prompt.md` from older versions (the block-plan prompt) is no longer read; it is left on disk for later survival tasks.
 
