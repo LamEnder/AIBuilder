@@ -54,7 +54,7 @@
           "items": {
             "type": "integer",
             "minimum": 3,
-            "maximum": 32
+            "maximum": 96
           },
           "minItems": 2,
           "maxItems": 2

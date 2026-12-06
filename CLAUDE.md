@@ -50,13 +50,14 @@ MCreator owns some files and rewrites them whenever an element's code is unlocke
 
 ## Code map (`builder/`)
 Request → `talk/TalkManager`: one planner call (`llm/LlmClient`, JSON schema `{reply, action, prompt, spec}`)
-→ `talk/BuildRouter`: library design | `redstone/LogicCompiler` | `gen/GeneratedBuild` (voxel generator) |
-"can't build that yet" → `plan/PlanParser` → `plan/PlanValidator` → `plan/PlanTransform` (rotation) →
+→ `talk/BuildRouter`: library design | `redstone/LogicCompiler` | big build (`gen/Layout` + `gen/ComposedBuild`) |
+`gen/GeneratedBuild` (voxel generator) | "can't build that yet" → `plan/PlanParser` → `plan/PlanValidator` → `plan/PlanTransform` (rotation) →
 `BuildJob` (phase order, undo, neighbour-shape updates) → `goals/JenBuildGoal` (places blocks; flies if the
 flying update is applied) → `RedstoneTester` (failures are reported; there is no repair loop).
 No model writes blocks (decided 6 Dec 2026; the study version with the block-plan path is tag `study-v1`).
 Edits are spec edits: `BuildRouter.edit` sends the current spec plus the change (`PlannerSpec.EDIT_PROMPT`),
-then repaints (`Mode.OVERLAY`, style only, same seed) or regenerates (`Mode.REPLACE`, same seed).
+then repaints (`Mode.OVERLAY`, style only, same seed) or regenerates (`Mode.REPLACE`, same seed). Part edits of a big build use
+`Mode.DIFF` (only changed parts are regenerated; removed blocks become air, no area clear).
 - `BuilderManager`: per-Jen session state and orchestration.
 - `AIBuilderCommands`: `/aibuild`.
 - `AIBuilderConfig`: JSON config.
@@ -77,12 +78,16 @@ then repaints (`Mode.OVERLAY`, style only, same seed) or regenerates (`Mode.REPL
   `VoxelDecoder` maps slots to blocks with a style palette, `GeneratedBuild` makes plan JSON with a `generate` op (planner specs,
   offline builds, `/aibuild generate`). ONNX Runtime is added in `mcreator.gradle` (jarJar). After changing `mcreator.gradle`, delete
   `.gradle/configuration-cache/`: the configuration cache does not notice changes to that file.
+- Big builds (post-study, `gen/Layout`, `gen/ComposedBuild`): `Layout.isBig` (a footprint side > 32, or castle/village/manor/... words) →
+  a second call (kind `layout`, `Layout.PROMPT`) returns `{template, params, parts}` changes by part id, never coordinates. Java resolves
+  the templates (castle, winged_house, village_row, courtyard, free), generates each part (seed = base + hash of id), draws walls and
+  paths, and applies the seam rules. Plan op `compose`. Eval of the design choice: `misc/eval/layout_eval.py`.
 - `redstone/` (post-study): the redstone compiler (`misc/docs/REDSTONE.md`). `LogicSpec` parses lever-to-lamp logic,
   `LogicCompiler` turns it into torch-NOR gates with truth-table tests, `WiringRouter` lays wire on one layer. Used for spec `logic`
   and `/aibuild redstone`. Circuits that need a wire crossing are refused for now.
 
 Plan frame: +x east, +z south, the front faces south. Plan ops are `fill`, `hollow`, `walls`, `set`,
-`blocks`, `layers`, `module` and `generate`, plus `tests` for redstone.
+`blocks`, `layers`, `module`, `generate` and `compose`, plus `tests` for redstone.
 
 ## Runtime files (dev run, under `run/`)
 - `run/config/aibuilder/aibuilder.json` holds the user's own settings: `baseUrl` `http://127.0.0.1:1234/v1`,

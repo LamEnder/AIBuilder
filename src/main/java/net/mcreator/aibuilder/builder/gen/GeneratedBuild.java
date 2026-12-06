@@ -68,23 +68,35 @@ public final class GeneratedBuild {
 		return plan(words.isEmpty() ? "generated build" : "generated " + words.get(0), text, words, sx, sy, sz, Map.of(), seed);
 	}
 
-	/** Plan JSON for a talk spec. text is the player's words (or the spec's description). */
+	/** Plan JSON for a planner spec (one generated build). text is the player's words (or the spec's description). */
 	public static String fromSpec(JsonObject spec, String text, long seed) {
+		JsonObject op = generateOp(spec, text, seed);
+		String name = str(spec, "kind").isEmpty() ? "generated build" : "generated " + str(spec, "kind");
+		return wrap(name, text, op);
+	}
+
+	/** Height of a spec's build: floors of 4 blocks, a floor layer, the roof; towers at least twice as tall as wide. */
+	public static int height(String kind, int fx, int fz, int floors, String roof) {
+		int roofHeight = switch (roof) {
+			case "gable", "hip", "pyramid", "dome" -> (Math.min(fx, fz) + 1) / 2;
+			case "flat" -> 1;
+			default -> 0;
+		};
+		int sy = Math.max(1, floors) * 4 + 1 + roofHeight;
+		if (kind.equals("tower") || kind.equals("lighthouse"))
+			sy = Math.max(sy, 2 * Math.max(fx, fz));
+		return sy;
+	}
+
+	/** One "generate" op (origin 0,0,0) for a spec or a part spec: size from footprint/floors/roof, tags from kind/roof/features. */
+	public static JsonObject generateOp(JsonObject spec, String prompt, long seed) {
 		int fx = 9, fz = 9;
 		if (spec.has("footprint") && spec.get("footprint").isJsonArray() && spec.getAsJsonArray("footprint").size() == 2) {
 			fx = spec.getAsJsonArray("footprint").get(0).getAsInt();
 			fz = spec.getAsJsonArray("footprint").get(1).getAsInt();
 		}
 		int floors = spec.has("floors") && spec.get("floors").isJsonPrimitive() ? Math.max(1, spec.get("floors").getAsInt()) : 1;
-		String roof = str(spec, "roof");
-		int roofHeight = switch (roof) {
-			case "gable", "hip", "pyramid", "dome" -> (Math.min(fx, fz) + 1) / 2;
-			case "flat" -> 1;
-			default -> 0;
-		};
-		int sy = floors * 4 + 1 + roofHeight;
-		if (str(spec, "kind").equals("tower") || str(spec, "kind").equals("lighthouse"))
-			sy = Math.max(sy, 2 * Math.max(fx, fz));
+		int sy = height(str(spec, "kind"), fx, fz, floors, str(spec, "roof"));
 		List<String> words = new ArrayList<>();
 		for (String k : List.of("kind", "roof"))
 			if (!str(spec, k).isEmpty() && !str(spec, k).equals("none") && !str(spec, k).equals("other"))
@@ -100,12 +112,27 @@ public final class GeneratedBuild {
 			for (Map.Entry<String, JsonElement> e : spec.getAsJsonObject("style").entrySet())
 				if (e.getValue().isJsonPrimitive())
 					style.put(e.getKey(), e.getValue().getAsString());
-		String name = str(spec, "kind").isEmpty() ? "generated build" : "generated " + str(spec, "kind");
-		return plan(name, text, words, fx, sy, fz, style, seed);
+		return op(prompt, words, fx, sy, fz, style, seed);
 	}
 
 	/** Plan JSON with one generate op. */
 	public static String plan(String name, String prompt, List<String> words, int sx, int sy, int sz, Map<String, String> style, long seed) {
+		return wrap(name, prompt, op(prompt, words, sx, sy, sz, style, seed));
+	}
+
+	/** {"name", "design", "ops": [op]} */
+	public static String wrap(String name, String prompt, JsonObject op) {
+		JsonObject root = new JsonObject();
+		root.addProperty("name", name);
+		root.addProperty("design", "voxel generator: " + prompt);
+		JsonArray ops = new JsonArray();
+		ops.add(op);
+		root.add("ops", ops);
+		return root.toString();
+	}
+
+	/** One generate op; sizes are clamped to the generator's grid. */
+	public static JsonObject op(String prompt, List<String> words, int sx, int sy, int sz, Map<String, String> style, long seed) {
 		int g = 32;
 		VoxelGenerator gen = VoxelGenerator.get();
 		if (gen != null)
@@ -129,13 +156,7 @@ public final class GeneratedBuild {
 			op.add("style", st);
 		}
 		op.addProperty("seed", seed);
-		JsonObject root = new JsonObject();
-		root.addProperty("name", name);
-		root.addProperty("design", "voxel generator: " + prompt);
-		JsonArray ops = new JsonArray();
-		ops.add(op);
-		root.add("ops", ops);
-		return root.toString();
+		return op;
 	}
 
 	/** Seed for a new generation: the config seed if set, else random. */

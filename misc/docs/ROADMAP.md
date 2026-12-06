@@ -15,7 +15,11 @@ already refuses to run during a benchmark.
   are spec edits. The repair loop, library examples in the prompt, `SystemPrompt`, `DistillGenerator` and the
   chat-format training export are gone; the study version is the tag `study-v1`. Bench v2 measures the new pipeline.
 - The planner stays the 9B (decided 5 Dec 2026); a smaller planner is no longer planned for now.
-- Next (`NEXT_TASKS.md`): context autocompact for talk (B), big builds from parts (C), clarifying questions (D).
+- Talk autocompact (B) is done: old turns fold into a memory note stored on Jen.
+- Big builds from parts (C) are done: a second planner call (`layout`) picks a template (castle, winged house, village row,
+  courtyard, free) and Java composes up to 12 generated 32^3 parts into builds up to 96 wide. Chosen from a comparison of
+  four ways to describe the parts (`misc/eval/layout_eval.py`, variant D: Java decides "big", then a layout call).
+- Next (`NEXT_TASKS.md`): clarifying questions (D).
 
 ## Goal
 

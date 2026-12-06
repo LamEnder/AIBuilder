@@ -22,7 +22,7 @@ import java.util.Map;
  *  "style": {"wall": "spruce_planks", "roof": "dark_oak_stairs", ...}, "features": ["door", "windows"], "modules": [],
  *  "logic": "", "library": ""}
  * {@code talk/BuildRouter} turns it into a build: a named library design, the redstone compiler ("logic"), or the voxel
- * generator. Edits send the current spec plus the instruction back ({@link #EDIT_PROMPT}, {@link #editSchema()}).
+ * generator. Edits send the current spec plus the instruction back ({@link #EDIT_PROMPT}, {@link #editSchema(boolean)}).
  */
 public final class PlannerSpec {
 	public static final List<String> KINDS = List.of("house", "cabin", "cottage", "tower", "bridge", "barn", "shop", "church", "temple", "castle",
@@ -36,7 +36,7 @@ public final class PlannerSpec {
 	/** The spec fields, shared by the talk prompt and the spec-edit prompt. */
 	private static final String FIELDS = """
 			- kind: house, cabin, cottage, tower, bridge, barn, shop, church, temple, castle, wall, gate, well, windmill, lighthouse, shelter, farm, garden, statue, redstone or other
-			- footprint: [width, depth] in blocks, 3 to 32 each; floors: 1 to 4
+			- footprint: [width, depth] in blocks, 3 to 96 each (over 32 on a side is built from several parts, planned later); floors: 1 to 4
 			- roof: gable, hip, flat, dome, pyramid or none
 			- style: Minecraft block ids (without "minecraft:") for the slots wall, roof, floor, frame, glass, accent; leave out slots you don't care about
 			- features: any of door, windows, chimney, porch, balcony, fence, garden, path, bed, storage, crafting, furnace, lights, stairs, basement, second_floor, tower, bell, water
@@ -65,13 +65,21 @@ public final class PlannerSpec {
 			You are Jen, a Minecraft builder. The player wants to change the build you just made. You get its current spec (a short
 			description of the build, not blocks) and the change. Answer with JSON: {"reply": "<one short sentence to the player>", "spec": <the COMPLETE new spec>}.
 			Change only what the player asked for and copy every other field exactly. Spec fields:
-			""" + FIELDS;
+			""" + FIELDS + """
+			If the spec has a "layout" (a big build made of parts), keep it and change only the parts the player means, using the part
+			ids already in it (e.g. "make the north east tower taller" -> parts: [{"id": "tower_ne", "floors": 4}]).
+			""" + net.mcreator.aibuilder.builder.gen.Layout.TEXT;
 
-	/** Schema of the spec-edit answer: {"reply": string, "spec": spec}. */
-	public static JsonObject editSchema() {
+	/** Schema of the spec-edit answer: {"reply": string, "spec": spec}; with {@code layout} the spec must carry its layout too. */
+	public static JsonObject editSchema(boolean layout) {
 		JsonObject props = new JsonObject();
 		props.add("reply", type("string"));
-		props.add("spec", schema());
+		JsonObject spec = schema();
+		if (layout) {
+			spec.getAsJsonObject("properties").add("layout", net.mcreator.aibuilder.builder.gen.Layout.schema());
+			spec.getAsJsonArray("required").add("layout");
+		}
+		props.add("spec", spec);
 		JsonObject o = type("object");
 		o.add("properties", props);
 		JsonArray req = new JsonArray();
@@ -89,7 +97,7 @@ public final class PlannerSpec {
 		JsonObject size = new JsonObject();
 		size.addProperty("type", "integer");
 		size.addProperty("minimum", 3);
-		size.addProperty("maximum", 32);
+		size.addProperty("maximum", 96);
 		JsonObject footprint = new JsonObject();
 		footprint.addProperty("type", "array");
 		footprint.add("items", size);

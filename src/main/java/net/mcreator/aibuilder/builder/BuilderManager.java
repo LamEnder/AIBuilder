@@ -284,9 +284,13 @@ public final class BuilderManager {
 	public record Built(String route, com.google.gson.@Nullable JsonObject spec, long seed, String genText) {
 	}
 
-	/** NEW: a new build in front of the player. REPLACE: remove the last build, then build at the same place (structural edit). OVERLAY: build over the last one, only changed blocks are placed (palette edit). */
+	/**
+	 * NEW: a new build in front of the player. REPLACE: remove the last build, then build at the same place (structural edit).
+	 * OVERLAY: build over the last one, only changed blocks are placed (palette edit). DIFF: like OVERLAY, and blocks of the last
+	 * build that the new plan no longer has are removed (part edits of a composed build: unchanged parts are not touched).
+	 */
 	public enum Mode {
-		NEW, REPLACE, OVERLAY
+		NEW, REPLACE, OVERLAY, DIFF
 	}
 
 	/** /aibuild generate (no planner call): plan JSON from the voxel generator. */
@@ -365,14 +369,18 @@ public final class BuilderManager {
 			s.transform = PlanTransform.inFrontOf(plan, s.anchorFeet, s.anchorFacing, AIBuilderConfig.get().buildDistance);
 		if (mode == Mode.REPLACE && !s.undo.isEmpty())
 			BuildJob.restore(level, s.undo.pop()); // the old version goes first, so its blocks don't stay behind
+		if (mode == Mode.DIFF && s.lastPlan != null)
+			for (net.minecraft.core.BlockPos p : s.lastPlan.blocks.keySet())
+				if (!plan.blocks.containsKey(p) && !s.lastPlan.blocks.get(p).isAir())
+					plan.blocks.put(p, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
 		s.lastPlan = plan;
 		// an overlay keeps the old blocks: the job then only places what changed (BuildJob skips positions that already match)
-		s.job = new BuildJob(plan, s.transform, mode != Mode.OVERLAY && AIBuilderConfig.get().clearBoundingBox);
+		s.job = new BuildJob(plan, s.transform, mode != Mode.OVERLAY && mode != Mode.DIFF && AIBuilderConfig.get().clearBoundingBox);
 		s.state = State.BUILDING;
 		s.follow = true;
 		if (s.trace != null)
 			s.trace.buildStarted();
-		say(owner, (mode == Mode.OVERLAY ? "Repainting" : mode == Mode.REPLACE ? "Rebuilding" : "Building") + " \"" + plan.name + "\" (" + plan.sizeX() + "x"
+		say(owner, (mode == Mode.OVERLAY ? "Repainting" : mode == Mode.REPLACE || mode == Mode.DIFF ? "Rebuilding" : "Building") + " \"" + plan.name + "\" (" + plan.sizeX() + "x"
 				+ plan.sizeY() + "x" + plan.sizeZ() + ", " + plan.blocks.size() + " blocks" + (plan.tests.isEmpty() ? "" : ", " + plan.tests.size() + " redstone tests") + ").");
 		for (String w : warnings)
 			say(owner, "Note: " + w);

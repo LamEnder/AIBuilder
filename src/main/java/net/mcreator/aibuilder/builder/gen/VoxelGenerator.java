@@ -35,7 +35,7 @@ import java.util.zip.CRC32;
  */
 public final class VoxelGenerator {
 	private static final Pattern WORD = Pattern.compile("[a-z0-9]+");
-	private static final int CACHE_SIZE = 8;
+	private static final int CACHE_SIZE = 32; // a composed build has up to 12 parts; edits reuse the unchanged ones
 	private static @Nullable VoxelGenerator instance;
 	private static @Nullable String loadError;
 	private static final Map<String, Grid> CACHE = Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, true) {
@@ -286,7 +286,7 @@ public final class VoxelGenerator {
 	 */
 	public static void warm(String answer) {
 		try {
-			if (!answer.contains("\"generate\""))
+			if (!answer.contains("\"generate\"") && !answer.contains("\"compose\""))
 				return;
 			String json = answer.substring(answer.indexOf('{'), answer.lastIndexOf('}') + 1);
 			JsonElement root = JsonParser.parseString(json);
@@ -298,6 +298,8 @@ public final class VoxelGenerator {
 			for (JsonElement e : root.getAsJsonObject().getAsJsonArray("ops"))
 				if (e.isJsonObject() && "generate".equals(str(e.getAsJsonObject(), "op")))
 					g.generate(request(e.getAsJsonObject()));
+				else if (e.isJsonObject() && "compose".equals(str(e.getAsJsonObject(), "op")))
+					ComposedBuild.warm(e.getAsJsonObject());
 		} catch (Exception e) {
 			AibuilderMod.LOGGER.debug("[AIBuilder] generate warm-up skipped: {}", e.toString());
 		}

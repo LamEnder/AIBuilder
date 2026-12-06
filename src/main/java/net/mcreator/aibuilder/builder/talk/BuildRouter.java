@@ -12,7 +12,9 @@ import net.mcreator.aibuilder.builder.BuilderManager;
 import net.mcreator.aibuilder.builder.BuilderManager.Built;
 import net.mcreator.aibuilder.builder.BuilderManager.Mode;
 import net.mcreator.aibuilder.builder.bench.RunTrace;
+import net.mcreator.aibuilder.builder.gen.ComposedBuild;
 import net.mcreator.aibuilder.builder.gen.GeneratedBuild;
+import net.mcreator.aibuilder.builder.gen.Layout;
 import net.mcreator.aibuilder.builder.gen.VoxelGenerator;
 import net.mcreator.aibuilder.builder.library.BlueprintLibrary;
 import net.mcreator.aibuilder.builder.llm.LlmClient;
@@ -34,6 +36,8 @@ import java.util.stream.Collectors;
  * <ol>
  * <li>a saved library design the player named (spec "library", or the name in their words),</li>
  * <li>redstone: the logic compiler (spec "logic") or a saved module (spec "modules"),</li>
+ * <li>a big build (over 32 blocks on a side, or a castle, village, manor... in the player's words; Java decides): a second
+ * planner call writes a layout of parts and {@code gen/ComposedBuild} puts the generated parts together,</li>
  * <li>the voxel generator for every other kind it can make,</li>
  * <li>otherwise Jen says she can't build that yet and offers the closest library designs.</li>
  * </ol>
@@ -73,14 +77,18 @@ public final class BuildRouter {
 			return;
 		}
 		// 3. the voxel generator
-		if (NOT_GENERATED.contains(kind)) {
-			unsupported(player, "a " + kind, said, trace);
-			return;
-		}
 		if (!VoxelGenerator.available()) {
 			route(trace, "no_generator");
 			String why = VoxelGenerator.loadError();
 			BuilderManager.say(player, "My generator isn't installed yet, so I can't design new buildings" + (why == null || why.isBlank() ? "." : " (" + LlmClient.truncate(why, 160) + ")."));
+			return;
+		}
+		if (Layout.isBig(said, spec)) {
+			planLayout(player, spec, text, said, trace);
+			return;
+		}
+		if (NOT_GENERATED.contains(kind)) {
+			unsupported(player, "a " + kind, said, trace);
 			return;
 		}
 		route(trace, "generator");
@@ -127,6 +135,61 @@ public final class BuildRouter {
 				: " From my library I could build " + close.stream().map(e -> e.name).collect(Collectors.joining(", ")) + " (/aibuild library build <name>)."));
 	}
 
+	// ------------------------------------------------------------------ big builds
+
+	/** Second planner call: the layout of a big build (template, params, part changes). */
+	private static void planLayout(ServerPlayer player, JsonObject spec, String text, String said, @Nullable RunTrace trace) {
+		BuilderManager.say(player, "That's a big one, let me plan its parts...");
+		List<Message> msgs = List.of(Message.system(Layout.PROMPT), Message.user("The player said: " + said + "\nYour build spec: " + spec));
+		MinecraftServer server = player.level().getServer();
+		LlmClient.complete(msgs, LlmClient.Options.of("layout", Layout.answerSchema()).withTag(trace == null ? null : trace.runId)).whenComplete((call, err) -> server.execute(() -> {
+			if (err != null) {
+				Throwable cause = err.getCause() != null ? err.getCause() : err;
+				ModelStatus.reportFailure(server, cause);
+				if (trace != null)
+					trace.callFailed(cause);
+				BuilderManager.say(player, "I couldn't reach my model to plan the parts: " + LlmClient.truncate(String.valueOf(cause.getMessage()), 200));
+				return;
+			}
+			ModelStatus.reportSuccess(server);
+			if (trace != null)
+				trace.call(call);
+			JsonObject layout = null;
+			try {
+				JsonElement e = JsonParser.parseString(LlmClient.extractJson(call.text()));
+				if (e.isJsonObject() && e.getAsJsonObject().has("layout") && e.getAsJsonObject().get("layout").isJsonObject())
+					layout = e.getAsJsonObject().getAsJsonObject("layout");
+			} catch (RuntimeException ignored) {
+			}
+			if (layout == null) {
+				route(trace, "layout_failed");
+				BuilderManager.say(player, "I couldn't work out how to split that into parts. Try naming the parts, e.g. \"a castle with four towers\".");
+				return;
+			}
+			JsonObject full = spec.deepCopy();
+			full.add("layout", layout);
+			compose(player, full, text, GeneratedBuild.newSeed(), Mode.NEW, trace);
+		}));
+	}
+
+	/** Resolves the layout of {@code spec} and builds it (NEW), repaints it (OVERLAY) or rebuilds the changed parts (DIFF). */
+	private static void compose(ServerPlayer player, JsonObject spec, String text, long seed, Mode mode, @Nullable RunTrace trace) {
+		ComposedBuild.Planned planned;
+		try {
+			planned = ComposedBuild.plan(spec, spec.getAsJsonObject("layout"), text, seed);
+		} catch (IllegalArgumentException e) {
+			route(trace, "compose_refused");
+			BuilderManager.say(player, "I can't lay that out: " + LlmClient.truncate(e.getMessage(), 200) + ".");
+			return;
+		}
+		route(trace, "composed");
+		for (String n : planned.notes())
+			BuilderManager.say(player, n);
+		String saying = mode == Mode.OVERLAY ? "Repainting it..." : mode == Mode.DIFF ? "Reworking the parts you changed..."
+				: "Imagining " + planned.parts() + " parts (" + planned.template().replace('_', ' ') + ")... this takes a little while.";
+		BuilderManager.buildComputed(player, text, planned.json(), saying, new Built("composed", spec, seed, text), mode);
+	}
+
 	// ------------------------------------------------------------------ edits
 
 	/** A change to the last build: spec edit by the planner, then repaint (style only) or regenerate with the same seed. */
@@ -158,7 +221,8 @@ public final class BuildRouter {
 				Message.user("Current spec: " + built.spec() + "\nChange: " + instruction));
 		BuilderManager.say(player, "Changing it: \"" + LlmClient.truncate(instruction, 80) + "\"...");
 		MinecraftServer server = player.level().getServer();
-		LlmClient.complete(msgs, LlmClient.Options.of("spec_edit", PlannerSpec.editSchema()).withTag(trace == null ? null : trace.runId)).whenComplete((call, err) -> server.execute(() -> {
+		boolean hasLayout = built.spec().has("layout");
+		LlmClient.complete(msgs, LlmClient.Options.of("spec_edit", PlannerSpec.editSchema(hasLayout)).withTag(trace == null ? null : trace.runId)).whenComplete((call, err) -> server.execute(() -> {
 			if (err != null) {
 				Throwable cause = err.getCause() != null ? err.getCause() : err;
 				ModelStatus.reportFailure(server, cause);
@@ -210,6 +274,14 @@ public final class BuildRouter {
 		if (!VoxelGenerator.available()) {
 			route(trace, "no_generator");
 			BuilderManager.say(player, "My generator isn't installed anymore, so I can't change the building.");
+			return;
+		}
+		if (old.route().equals("composed")) {
+			if (!spec.has("layout") || !spec.get("layout").isJsonObject())
+				spec.add("layout", before.get("layout").deepCopy()); // the model dropped it: keep the parts as they were
+			boolean styleOnly = withoutStyle(spec).equals(withoutStyle(before));
+			route(trace, styleOnly ? "edit_style" : "edit_parts");
+			compose(player, spec, old.genText(), old.seed(), styleOnly ? Mode.OVERLAY : Mode.DIFF, trace);
 			return;
 		}
 		if (withoutStyle(spec).equals(withoutStyle(before))) {

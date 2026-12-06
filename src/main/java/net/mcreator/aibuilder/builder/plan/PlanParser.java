@@ -164,6 +164,10 @@ public final class PlanParser {
 			}
 			case "module" -> placeModule(op);
 			case "generate" -> placeGenerated(op);
+			case "compose" -> {
+				for (Map.Entry<BlockPos, BlockState> e : net.mcreator.aibuilder.builder.gen.ComposedBuild.place(op).entrySet())
+					put(e.getKey(), e.getValue());
+			}
 			default -> throw new IllegalArgumentException("unknown op \"" + type + "\" (use fill, hollow, walls, set, blocks, layers, module"
 					+ (net.mcreator.aibuilder.builder.gen.VoxelGenerator.available() ? ", generate)" : ")"));
 		}

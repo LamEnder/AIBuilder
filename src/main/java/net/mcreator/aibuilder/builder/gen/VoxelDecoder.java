@@ -339,18 +339,18 @@ public final class VoxelDecoder {
 		return out;
 	}
 
-	private static @Nullable BlockState first(String... ids) {
+	static @Nullable BlockState first(String... ids) {
 		for (String id : ids)
 			if (!id.isEmpty() && exists(id))
 				return block(id);
 		return null;
 	}
 
-	private static BlockState block(String id) {
+	static BlockState block(String id) {
 		return BuiltInRegistries.BLOCK.getValue(Identifier.withDefaultNamespace(id)).defaultBlockState();
 	}
 
-	private static boolean exists(String id) {
+	static boolean exists(String id) {
 		Identifier i = Identifier.tryParse("minecraft:" + id);
 		return i != null && BuiltInRegistries.BLOCK.getOptional(i).isPresent();
 	}

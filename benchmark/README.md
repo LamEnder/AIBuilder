@@ -67,7 +67,10 @@ S2 = `runRedstoneTests` (in-world truth-table tests of compiled circuits), S4 = 
   utterances), `action_lenient` (what Jen's forgiving parser would do; utterances), `spec_present`,
   `spec_json`.
 - `route`: where the request went: `library`, `redstone`, `redstone_refused`, `generator`,
-  `no_generator`, `unsupported`, `no_spec`, `no_build` (the planner answered with another action).
+  `no_generator`, `unsupported`, `no_spec`, `no_build` (the planner answered with another action),
+  and for big builds `composed`, `compose_refused` (the layout did not resolve) or `layout_failed` (the layout call
+  failed). Edits: `edit_style`, `edit_shape`, `edit_parts` (part edit of a composed build), `edit_nothing`,
+  `edit_refused`, `edit_failed`.
 - Computed plan and build: `plan_valid` (the computed plan passed validation; empty if no plan was made),
   `problems`, `error_types` (`category:count;...`: `format_invalid`, `unknown_block`, `invalid_state`,
   `missing_support`, `size_limit`, `op_error`, `test_spec_error`, `test_failed`, `other`; for utterances
@@ -83,7 +86,7 @@ S2 = `runRedstoneTests` (in-world truth-table tests of compiled circuits), S4 = 
 - `plan_file`, `log_files` (the run's model logs in `run/logs/aibuilder/`), `started_at`.
 
 ## Logging of every model call (also outside the benchmark)
-- `run/logs/aibuilder/calls.csv`: one row per call with kind (talk, spec_edit, compact), run tag,
+- `run/logs/aibuilder/calls.csv`: one row per call with kind (talk, spec_edit, layout, compact), run tag,
   requested and reported model, status, latency in ms, prompt and completion tokens, finish reason, seed,
   log file.
 - Each `run/logs/aibuilder/*.md` log ends with a `## metrics` section with the same values.

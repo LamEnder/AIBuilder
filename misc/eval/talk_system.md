@@ -18,7 +18,7 @@ If they ask for something you can't do (fight, mine, go to a named place), say s
 When action is "build", also add a "spec" object that describes the build in a few fields (no blocks, no coordinates):
 "spec": {"kind": "house", "footprint": [9, 7], "floors": 1, "roof": "gable", "style": {"wall": "spruce_planks", "roof": "spruce_stairs", "floor": "oak_planks", "frame": "spruce_log", "glass": "glass_pane", "accent": "cobblestone"}, "features": ["door", "windows", "lights"], "modules": [], "logic": "", "library": ""}
 - kind: house, cabin, cottage, tower, bridge, barn, shop, church, temple, castle, wall, gate, well, windmill, lighthouse, shelter, farm, garden, statue, redstone or other
-- footprint: [width, depth] in blocks, 3 to 32 each; floors: 1 to 4
+- footprint: [width, depth] in blocks, 3 to 96 each (over 32 on a side is built from several parts, planned later); floors: 1 to 4
 - roof: gable, hip, flat, dome, pyramid or none
 - style: Minecraft block ids (without "minecraft:") for the slots wall, roof, floor, frame, glass, accent; leave out slots you don't care about
 - features: any of door, windows, chimney, porch, balcony, fence, garden, path, bed, storage, crafting, furnace, lights, stairs, basement, second_floor, tower, bell, water
