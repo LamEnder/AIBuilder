@@ -1,0 +1,3 @@
+model,variant,n,resolved,expect,items_full,median_s,median_tokens
+qwen/qwen3.5-9b,D,36,33/36,52/84,19/36,5.89,341.0
+qwen/qwen3.5-9b,F,36,15/36,19/84,3/36,11.05,677.5

@@ -25,6 +25,8 @@ import java.util.regex.Pattern;
 public final class Layout {
 	public static final int PART_SIZE = 32;
 	public static final int MAX_PARTS = 12;
+	/** Answer budget of layout calls: a 12-part layout is several hundred tokens, more than the default talkMaxTokens (400). */
+	public static final int MAX_TOKENS = 1200;
 	public static final List<String> TEMPLATES = List.of("castle", "winged_house", "village_row", "courtyard", "free");
 	public static final List<String> PART_KINDS = List.of("house", "cabin", "cottage", "tower", "bridge", "barn", "shop", "church", "temple", "castle",
 			"keep", "wall", "gate", "well", "windmill", "lighthouse", "shelter", "garden", "path", "other");
@@ -64,8 +66,16 @@ public final class Layout {
 			for (JsonElement e : spec.getAsJsonArray("footprint"))
 				if (e.isJsonPrimitive() && e.getAsInt() > PART_SIZE)
 					return true;
+		if (!BIG_WORDS.matcher(said).find())
+			return false;
+		// "a castle gate", "a well in the village" stay one part, but only when the player names that kind: the planner
+		// sometimes calls a plain "build me a castle" a gate or "a village along a road" a wall (layout eval, 6 Dec 2026)
 		String kind = spec == null ? "" : str(spec, "kind");
-		return BIG_WORDS.matcher(said).find() && !SINGLE_KINDS.contains(kind);
+		if (!SINGLE_KINDS.contains(kind))
+			return true;
+		if (kind.equals("redstone") || kind.equals("statue"))
+			return false;
+		return !Pattern.compile("\\b" + kind + "s?\\b",Pattern.CASE_INSENSITIVE).matcher(said).find();
 	}
 
 	// ------------------------------------------------------------------ schema
@@ -252,7 +262,7 @@ public final class Layout {
 			if (!e.isJsonObject())
 				continue;
 			JsonObject c = e.getAsJsonObject();
-			String id = clean(str(c, "id"));
+			String id = templateAlias(clean(str(c, "id")), c, slots, byId, added);
 			if (id.isEmpty())
 				continue;
 			Slot slot = slots.stream().filter(s -> s.id.equals(id)).findFirst().orElse(null);
@@ -658,6 +668,23 @@ public final class Layout {
 
 	// ------------------------------------------------------------------ helpers
 
+	/**
+	 * The planner sometimes lists the template's parts again under new ids ("keep_base", "tower_nw_base") instead of the
+	 * template ids, which would add a second keep and four more towers (layout eval, 6 Dec 2026). A new, unanchored id that
+	 * starts with a template id is read as a change to that template part (the longest matching id wins).
+	 */
+	private static String templateAlias(String id, JsonObject c, List<Slot> slots, Map<String, Part> byId, List<Part> added) {
+		if (id.isEmpty() || byId.containsKey(id) || added.stream().anyMatch(a -> a.id.equals(id)) || slots.stream().anyMatch(s -> s.id.equals(id)))
+			return id;
+		if (!str(c, "attach_to").isEmpty() || !str(c, "near").isEmpty())
+			return id;
+		String best = id;
+		for (Slot s : slots)
+			if (id.startsWith(s.id + "_") && s.id.length() > (best.equals(id) ? 0 : best.length()))
+				best = s.id;
+		return best;
+	}
+
 	private static String clean(String id) {
 		String s = id.trim().toLowerCase(Locale.ROOT).replace(' ', '_');
 		return s.equals("none") || s.equals("null") || SIDES.contains(s) || s.equals("near") ? "" : s;
@@ -708,5 +735,64 @@ public final class Layout {
 		o.add("required", r);
 		o.addProperty("additionalProperties", false);
 		return o;
+	}
+
+	/**
+	 * Offline eval (misc/eval/layout_compare.py): resolves every layout in a layout_eval results file and writes one JSON line
+	 * per record: id, seed, ok, error, and the placed parts (id, kind, floors, box or runs, anchor, side). Args: in, out.
+	 */
+	public static void writeResolveEval(java.nio.file.Path in, java.nio.file.Path out) throws java.io.IOException {
+		List<String> lines = new ArrayList<>();
+		for (String line : java.nio.file.Files.readAllLines(in, java.nio.charset.StandardCharsets.UTF_8)) {
+			if (line.isBlank())
+				continue;
+			JsonObject rec = com.google.gson.JsonParser.parseString(line).getAsJsonObject();
+			JsonObject o = new JsonObject();
+			o.add("id", rec.get("id"));
+			o.add("seed", rec.get("seed"));
+			JsonObject layout = rec.has("layout") && rec.get("layout").isJsonObject() ? rec.getAsJsonObject("layout") : null;
+			JsonObject spec = rec.has("spec") && rec.get("spec").isJsonObject() ? rec.getAsJsonObject("spec") : new JsonObject();
+			if (layout == null) {
+				o.addProperty("ok", false);
+				o.addProperty("error", "no layout");
+			} else {
+				try {
+					Resolved r = resolve(layout, str(spec, "kind"), intOf(spec, "floors", 1));
+					o.addProperty("ok", true);
+					o.addProperty("template", r.template());
+					JsonArray parts = new JsonArray();
+					for (Part p : r.parts()) {
+						JsonObject j = new JsonObject();
+						j.addProperty("id", p.id);
+						j.addProperty("kind", p.kind);
+						j.addProperty("floors", p.floors);
+						j.addProperty("procedural", p.procedural);
+						JsonArray box = new JsonArray();
+						for (int v : new int[]{p.x, p.y, p.z, p.w, p.d})
+							box.add(v);
+						j.add("box", box);
+						JsonArray runs = new JsonArray();
+						for (int[] run : p.runs) {
+							JsonArray a = new JsonArray();
+							for (int v : run)
+								a.add(v);
+							runs.add(a);
+						}
+						j.add("runs", runs);
+						if (p.anchor != null)
+							j.addProperty("anchor", p.anchor);
+						if (p.side != null)
+							j.addProperty("side", p.side);
+						parts.add(j);
+					}
+					o.add("parts", parts);
+				} catch (IllegalArgumentException e) {
+					o.addProperty("ok", false);
+					o.addProperty("error", e.getMessage());
+				}
+			}
+			lines.add(o.toString());
+		}
+		java.nio.file.Files.write(out, lines, java.nio.charset.StandardCharsets.UTF_8);
 	}
 }

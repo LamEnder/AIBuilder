@@ -66,6 +66,11 @@ public final class LlmClient {
 		public Options withTag(@Nullable String t) {
 			return new Options(model, temperature, maxTokens, jsonSchema, kind, t);
 		}
+
+		/** At least {@code min} answer tokens (layouts list many parts and run past talkMaxTokens). */
+		public Options withMinTokens(int min) {
+			return maxTokens <= 0 || maxTokens >= min ? this : new Options(model, temperature, min, jsonSchema, kind, tag);
+		}
 	}
 
 	/**

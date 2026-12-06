@@ -8,6 +8,10 @@ Variants (0 = today's prompt and schema without any layout, the baseline for ord
      L-/U-shaped, row of) and a second call with the layout-only prompt and schema plans the parts
   C  the normal reply, with footprint allowed up to 96; when a side is over 32 (the generator's part size),
      a second call with a layout-only prompt and schema plans the parts
+  F  like D, but the second call has no templates: template is always "free" and the model lists every part with
+     attach/near anchors (task C item 6: "template + anchors" (D) against "free anchors only" (F))
+Run D and F with --big-only for that comparison, then layout_compare.py: it resolves every layout with the mod's
+Java resolver (Layout.writeResolveEval) and scores the structure the same way for both.
 
 Every variant runs the same utterances: planner_utterances.jsonl (ordinary talk and builds, to catch regressions
 and false "big" answers) plus layout_utterances.jsonl (big builds with the expected template and part changes).
@@ -92,7 +96,7 @@ def layout_schema(allow_none):
         "floors": {"type": "integer", "minimum": 1, "maximum": 4},
     }}
     return {"type": "object", "additionalProperties": False, "required": ["template", "params", "parts"], "properties": {
-        "template": {"type": "string", "enum": (["none"] if allow_none else []) + TEMPLATES},
+        "template": {"type": "string", "enum": ["free"] if allow_none == "free" else (["none"] if allow_none else []) + TEMPLATES},
         "params": params,
         "parts": {"type": "array", "maxItems": 12, "items": part},
     }}
@@ -101,7 +105,7 @@ def layout_schema(allow_none):
 def build_variant(variant, base_system, base_schema):
     """(system prompt, schema) of the first call."""
     system, schema = base_system, copy.deepcopy(base_schema)
-    if variant in ("0", "D"):
+    if variant in ("0", "D", "F"):
         return system, schema
     spec = schema["properties"]["spec"]
     if variant in ("A", "B"):
@@ -115,11 +119,22 @@ def build_variant(variant, base_system, base_schema):
         system = system + extra
     else:  # C
         spec["properties"]["footprint"]["items"]["maximum"] = 96
-        old = "- footprint: [width, depth] in blocks, 3 to 32 each;"
-        assert old in system, "talk_system.md changed: update layout_eval.py"
+        old = "- footprint: [width, depth] in blocks, 3 to 32 each;"  # the mod's prompt now says 96 itself (task C)
         system = system.replace(old, "- footprint: [width, depth] in blocks, 3 to 96 each (over 32 on a side is built from several parts, planned later);")
     return system, schema
 
+
+FREE_TEXT = """A build bigger than 32 blocks on a side is made of parts. Describe it with "layout":
+- template: always "free". List every part of the build; the first one is the centre.
+- params: size (small, medium, large), floors (1-4); leave out what doesn't apply
+- parts: every part. Each part: {"id", "kind", "size" (small/medium/large), "rotation" (0/90/180/270), "floors", "roof",
+  "features", and for every part after the first "attach_to" (id) with "side" (north/south/east/west/up), or "near" (id)}.
+  Walls are parts too (kind "wall", attached to the side they close); a gate is a part attached to a wall.
+  At most 12 parts in total. Never write coordinates."""
+
+SECOND_SYSTEM_FREE = """You are Jen, a Minecraft builder. The player asked for a build that is too big for one part, so you plan
+how it is split into parts. Answer with JSON {"layout": ...} only.
+""" + FREE_TEXT
 
 SECOND_SYSTEM = """You are Jen, a Minecraft builder. The player asked for a build that is too big for one part, so you plan
 how it is split into parts. Answer with JSON {"layout": ...} only.
@@ -132,16 +147,25 @@ BIG_WORDS = re.compile(r"\b(castle|fortress|fort|village|town|hamlet|manor|mansi
 
 
 # kinds that stay one part even when the words mention a castle or village ("a castle gate", "a well in the village")
-SINGLE_KINDS = {"well", "gate", "wall", "garden", "bridge", "redstone", "statue", "farm"}
+# (until 6 Dec 2026 this also held "farm" and exempted these kinds even when the player never named them; results made
+# before then used that rule. Now it matches Layout.isBig in the mod.)
+SINGLE_KINDS = {"well", "gate", "wall", "garden", "bridge", "redstone", "statue"}
 
 
 def java_big(utterance, spec):
-    """Variant D's rule: footprint over the part size, or the player's words name a multi-part build."""
+    """Variant D's rule (= Layout.isBig): footprint over the part size, or the player's words name a multi-part build;
+    a single-part kind ("a castle gate", "a well in the village") stays one part only if the player names it."""
     fp = spec.get("footprint") if spec else None
     if isinstance(fp, list) and any(isinstance(v, int) and v > PART_SIZE for v in fp):
         return True
+    if not BIG_WORDS.search(utterance):
+        return False
     kind = str((spec or {}).get("kind", "")).lower()
-    return bool(BIG_WORDS.search(utterance)) and kind not in SINGLE_KINDS
+    if kind not in SINGLE_KINDS:
+        return True
+    if kind in ("redstone", "statue"):
+        return False
+    return not re.search(r"\b" + re.escape(kind) + r"s?\b", utterance, re.I)
 
 
 def call(args, system, schema, user, name):
@@ -239,7 +263,8 @@ def score_changes(label, layout):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--model", default="qwen/qwen3.5-9b")
-    p.add_argument("--variant", required=True, choices=["0", "A", "B", "C", "D"])
+    p.add_argument("--variant", required=True, choices=["0", "A", "B", "C", "D", "F"])
+    p.add_argument("--big-only", action="store_true", help="only layout_utterances.jsonl (the D vs F comparison)")
     p.add_argument("--base-url", default="http://127.0.0.1:1234/v1")
     p.add_argument("--reasoning", default="none")
     p.add_argument("--temperature", type=float, default=0.7)
@@ -253,10 +278,12 @@ def main():
     with open(os.path.join(HERE, "talk_schema.json"), encoding="utf-8") as f:
         base_schema = json.load(f)
     system, schema = build_variant(args.variant, base_system, base_schema)
-    second_schema = {"type": "object", "additionalProperties": False, "required": ["layout"], "properties": {"layout": layout_schema(False)}}
-    ordinary = load_jsonl(os.path.join(HERE, "planner_utterances.jsonl"))
+    second_schema = {"type": "object", "additionalProperties": False, "required": ["layout"],
+                     "properties": {"layout": layout_schema("free" if args.variant == "F" else False)}}
+    second_system = SECOND_SYSTEM_FREE if args.variant == "F" else SECOND_SYSTEM
+    ordinary = [] if args.big_only else load_jsonl(os.path.join(HERE, "planner_utterances.jsonl"))
     big = load_jsonl(os.path.join(HERE, "layout_utterances.jsonl"))
-    out_path = os.path.join(HERE, "results", f"layout_{args.variant}_{args.model.replace('/', '_')}.jsonl")
+    out_path = os.path.join(HERE, "results", f"layout_{args.variant}{'_big' if args.big_only else ''}_{args.model.replace('/', '_')}.jsonl")
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
 
     c = dict(n=0, errors=0, valid=0, action=0, spec_m=0, spec_t=0, big_n=0, big_det=0, ord_builds=0, false_big=0, tmpl=0, lay_valid=0, ch_m=0, ch_t=0)
@@ -285,13 +312,13 @@ def main():
                         got_big = layout is not None
                     else:
                         fp = spec.get("footprint") if spec else None
-                        if args.variant == "D":
+                        if args.variant in ("D", "F"):
                             got_big = pred == "build" and java_big(it["utterance"], spec)
                         else:
                             got_big = pred == "build" and isinstance(fp, list) and any(isinstance(v, int) and v > PART_SIZE for v in fp)
                         if got_big:
                             user = f"The player said: {it['utterance']}\nYour build spec: {json.dumps(spec)}"
-                            t2, dt2, ntok2, _ = call(args, SECOND_SYSTEM, second_schema, user, "jen_layout")
+                            t2, dt2, ntok2, _ = call(args, second_system, second_schema, user, "jen_layout")
                             o2 = extract_object(t2)
                             layout = o2.get("layout") if o2 else None
                             second = t2
@@ -320,7 +347,7 @@ def main():
                     m, t = score_changes(lab, layout if det else None)
                     c["ch_m"] += m
                     c["ch_t"] += t
-                    rec.update(layout=layout, layout_problems=problems, changes=f"{m}/{t}")
+                    rec.update(layout=layout, layout_problems=problems, changes=f"{m}/{t}", spec=spec)
                 else:
                     lat_ord.append(total_dt)
                     tok_ord.append(total_tok)
@@ -341,7 +368,7 @@ def main():
 
     answered = c["n"] - c["errors"]
     summary = {
-        "model": args.model, "variant": args.variant, "repeats": args.repeats, "n": c["n"], "errors": c["errors"],
+        "model": args.model, "variant": args.variant + ("_big" if args.big_only else ""), "repeats": args.repeats, "n": c["n"], "errors": c["errors"],
         "valid_json": round(c["valid"] / answered, 3) if answered else 0,
         "action_acc": round(c["action"] / answered, 3) if answered else 0,
         "spec_acc": round(c["spec_m"] / c["spec_t"], 3) if c["spec_t"] else 0,

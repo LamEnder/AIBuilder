@@ -142,7 +142,7 @@ public final class BuildRouter {
 		BuilderManager.say(player, "That's a big one, let me plan its parts...");
 		List<Message> msgs = List.of(Message.system(Layout.PROMPT), Message.user("The player said: " + said + "\nYour build spec: " + spec));
 		MinecraftServer server = player.level().getServer();
-		LlmClient.complete(msgs, LlmClient.Options.of("layout", Layout.answerSchema()).withTag(trace == null ? null : trace.runId)).whenComplete((call, err) -> server.execute(() -> {
+		LlmClient.complete(msgs, LlmClient.Options.of("layout", Layout.answerSchema()).withMinTokens(Layout.MAX_TOKENS).withTag(trace == null ? null : trace.runId)).whenComplete((call, err) -> server.execute(() -> {
 			if (err != null) {
 				Throwable cause = err.getCause() != null ? err.getCause() : err;
 				ModelStatus.reportFailure(server, cause);
@@ -222,7 +222,7 @@ public final class BuildRouter {
 		BuilderManager.say(player, "Changing it: \"" + LlmClient.truncate(instruction, 80) + "\"...");
 		MinecraftServer server = player.level().getServer();
 		boolean hasLayout = built.spec().has("layout");
-		LlmClient.complete(msgs, LlmClient.Options.of("spec_edit", PlannerSpec.editSchema(hasLayout)).withTag(trace == null ? null : trace.runId)).whenComplete((call, err) -> server.execute(() -> {
+		LlmClient.complete(msgs, LlmClient.Options.of("spec_edit", PlannerSpec.editSchema(hasLayout)).withMinTokens(hasLayout ? Layout.MAX_TOKENS : 0).withTag(trace == null ? null : trace.runId)).whenComplete((call, err) -> server.execute(() -> {
 			if (err != null) {
 				Throwable cause = err.getCause() != null ? err.getCause() : err;
 				ModelStatus.reportFailure(server, cause);
