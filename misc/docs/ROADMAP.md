@@ -6,6 +6,17 @@ already refuses to run during a benchmark.
 
 **Focus (user, 20 Nov): creative building first. Survival tasks come much later (see "Deferred").**
 
+## Status (6 Dec 2026)
+
+- Phase A (data export) and Phase C (voxel generator, `voxel-v1` installed) are done. Phase E has the redstone
+  compiler for lever-to-lamp logic (`misc/docs/REDSTONE.md`).
+- **The block-plan path is removed** (task A of `NEXT_TASKS.md`): every build is one planner call (qwen3.5-9b,
+  schema-constrained reply + spec) routed to a library design, the redstone compiler or the voxel generator. Edits
+  are spec edits. The repair loop, library examples in the prompt, `SystemPrompt`, `DistillGenerator` and the
+  chat-format training export are gone; the study version is the tag `study-v1`. Bench v2 measures the new pipeline.
+- The planner stays the 9B (decided 5 Dec 2026); a smaller planner is no longer planned for now.
+- Next (`NEXT_TASKS.md`): context autocompact for talk (B), big builds from parts (C), clarifying questions (D).
+
 ## Goal
 
 Stop asking the LLM to write every block. Split the work:
@@ -46,7 +57,7 @@ Storage: palette + packed array or RLE (like `.litematic`), for library entries 
    size, palette, packed arrays, and conditioning (prompt, tier, tags).
 3. **Augmentation in Java:** 4 rotations × mirror via Minecraft's own `BlockState.rotate/mirror` (as `PlanTransform`
    does), which gives 8 exact samples per build. Don't reimplement orientation rules in Python.
-4. **Hook in `DistillGenerator.accept()`:** write the voxel sample next to the chat example. Skip the redstone tier.
+4. ~~Hook in `DistillGenerator.accept()`~~ (distiller removed 6 Dec 2026).
 5. **`/aibuild train voxels`:** export library entries and `verified_builds.jsonl` the same way.
 6. **Planner-spec pairs:** the teacher also writes `(utterance → spec)` examples. They are short, cheap and are the
    fine-tuning data for the small LLM.
@@ -74,7 +85,7 @@ the bar the neural model has to beat.
 
 ## Phase D: small talk + planner model
 
-- Extend talk output with a `spec` object and enforce it with a JSON schema (S5 / `talkSchemaOutput`).
+- Extend talk output with a `spec` object and enforce it with a JSON schema (done; always on since 6 Dec 2026).
 - Candidates in the 2–4B range: small Qwen 3.5 sizes, Gemma 4 small variants, IBM Granite small models.
 - **Pick the model with the 80 labelled utterances** (action accuracy, valid-JSON rate). The study's 9B results are the bar to match.
 - Redstone requests and complex edits go to the 9B, loaded just-in-time by LM Studio with an idle timeout (or to the teacher).
@@ -82,8 +93,8 @@ the bar the neural model has to beat.
 ## Phase E: redstone
 
 Keep the generator away from redstone. Place verified library modules and connect them with a `WiringRouter`
-(A* for dust and repeaters, using the support rules `PlanValidator` already checks). Then test with `RedstoneTester` and
-repair as now. A starter pack of taught modules (T flip-flop, pulse extender, 2x2 piston door, clocks) is still
+(A* for dust and repeaters, using the support rules `PlanValidator` already checks). Then test with `RedstoneTester`
+(failures are reported; the repair loop was removed with the block-plan path). A starter pack of taught modules (T flip-flop, pulse extender, 2x2 piston door, clocks) is still
 needed.
 
 ## How to evaluate

@@ -1,16 +1,21 @@
-# Benchmark harness
+# Benchmark harness (bench v2)
 
-Measurement code from section 3.3.8 of the revised proposal. It runs one condition of one experiment
-(Table IV) inside the game, unattended, and writes one CSV row per run with the Table V fields.
+Runs one condition of one experiment inside the game, unattended, and writes one CSV row per run.
+
+**Bench v2 measures the planner pipeline** (post-study, 6 Dec 2026): one planner call (the 9B talk model,
+schema-constrained, reply + spec), then a saved library design, the redstone compiler or the voxel
+generator. No model writes blocks any more, so there is no repair loop and no library-examples switch.
+The study's experiments (exp1–exp3b with switches S1, S3, S5 and the Table V columns) need the old
+pipeline: they are kept on the git tag `study-v1`, together with the data in `data/exp*.csv`.
 
 ## Files in this folder
 | File | Who writes it | What it is |
 |------|---------------|------------|
-| `tasks.json` | the team | The 30 build prompts (10 `simple`, 10 `compound`, 10 `redstone`). Format: `tasks.example.json`. |
-| `utterances.csv` | the team | The 80 labelled utterances. `label` must be one of `none, follow, stay, come, stop, undo, build, edit`. Put `1` in `exp3b` for the 40 used in Exp. 3b. Format: `utterances.example.csv`. |
+| `tasks.json` | the team | The build prompts (tiers `simple`, `compound`, `redstone`). Format: `tasks.example.json`. |
+| `utterances.csv` | the team | Labelled utterances. `label` must be one of `none, follow, stay, come, stop, undo, build, edit`. The `exp3b` column is ignored by v2. Format: `utterances.example.csv`. |
 | `data/start.json` | `/aibuild bench setstart` | The fixed start position and facing for every build run. |
 | `data/<experiment>.csv` | the harness | Run records, one row per run. |
-| `data/plans/<run_id>.json` | the harness | The final valid plan of each build run, so it can be rebuilt without the model. |
+| `data/plans/<run_id>.json` | the harness | The computed plan of each build run, so it can be rebuilt without the model. |
 
 The example files are only there to show the format. They are not the benchmark.
 
@@ -19,71 +24,71 @@ dev setup that is this folder, next to `run/`), or else `config/aibuilder/benchm
 
 ## Running a condition
 1. Start LM Studio with the model loaded (`curl http://127.0.0.1:1234/v1/models`).
-2. `./gradlew.bat runClient`, open the superflat test world, make sure Jen is next to you and works for you.
-3. Stand on the start spot, face the build direction, `/aibuild bench setstart` (once; it is saved).
-4. `/aibuild bench check` shows what the harness found: tasks per tier, utterances per label, start, model.
-5. `/aibuild bench run <experiment> <condition> [repeats] [model]`, for example
-   `/aibuild bench run exp1 full 3` or `/aibuild bench run exp2 bare 3 qwen2.5-7b-instruct`.
-6. `/aibuild bench status` shows progress. `/aibuild bench stop` stops after the current run.
+2. Make sure the voxel generator is installed (`run/config/aibuilder/generator/`); without it ordinary
+   buildings end with route `no_generator`.
+3. `./gradlew.bat runClient`, open the superflat test world, make sure Jen is next to you and works for you.
+4. Stand on the start spot, face the build direction, `/aibuild bench setstart` (once; it is saved).
+5. `/aibuild bench check` shows what the harness found: tasks per tier, utterances per label, start, model.
+6. `/aibuild bench run <experiment> <condition> [repeats] [model]`, for example
+   `/aibuild bench run v2-build full 3`.
+7. `/aibuild bench status` shows progress. `/aibuild bench stop` stops after the current run.
 
 Starting the same experiment, condition and model again **resumes**: runs already in the CSV (not flagged)
 are skipped. All commands need operator rights.
 
 | Experiment | Items | Conditions |
 |------------|-------|------------|
-| `exp1` | tasks with tier `simple` and `compound` | `full` (S1=2), `no-repair` (S1=0) |
-| `exp2` | tasks with tier `redstone` | `full`, `no-test` (S2 off), `no-library` (S3=0), `bare` (S1=0, S2 off, S3=0) |
-| `exp3a` | all utterances | `context-on`, `context-off` (S4) |
-| `exp3b` | utterances with `exp3b` = 1 | `schema`, `prompt-only` (S5; S4 on) |
+| `v2-build` | all tasks | `full` (S2 on, S4 on), `no-test` (S2 off), `no-context` (S4 off) |
+| `v2-talk` | all utterances | `context-on`, `context-off` (S4) |
+
+S2 = `runRedstoneTests` (in-world truth-table tests of compiled circuits), S4 = `talkGameState`
+(game-state note in the planner/talk prompt).
 
 ## What the harness does per run
 - Sets the condition's switches, and the seed, **in memory only**. `aibuilder.json` is never written; all
   other settings come from it. The `model` argument overrides `model` for this benchmark only.
-- Seed = 1000 + repeat, so repeat *r* has the same seed under every condition (paired comparison).
+- Seed = 1000 + repeat, so repeat *r* has the same seed under every condition (paired comparison). The
+  seed goes to the model and to the voxel generator.
 - Order: all task × repeat pairs, shuffled with a fixed seed (recorded as `order_index`).
-- Build runs: teleports the player to the start, calls Jen over, sends the prompt like `/aibuild <prompt>`,
-  waits until Jen is idle again (limit 30 min, then `run_timeout`), writes the row, saves the final plan,
-  and undoes only what this run built.
+- Build runs: teleports the player to the start, calls Jen over, sends the prompt like `/aibuild <prompt>`
+  (one isolated planner turn: no chat history, no events), waits until Jen is idle again (limit 30 min,
+  then `run_timeout`), writes the row, saves the plan, and undoes only what this run built.
 - Utterance runs: sends the utterance straight to the talk manager with an empty chat history. Jen does
   not speak or act. The live game state is used when S4 is on.
 - Infrastructure failures (server down, connection refused, HTTP 5xx, no model loaded) are written with
   `flagged = 1` and the run is repeated once. A model timeout (`timeout`) or an empty answer
-  (`empty_answer`) is a failure of the run and is kept (proposal 3.2.3).
+  (`empty_answer`) is a failure of the run and is kept.
 
 ## Run record columns (`data/<experiment>.csv`)
-Table V fields: `run_id, experiment, task_id, tier, model, condition, repeat, seed, first_pass_valid,
-final_valid, repair_rounds, error_types, build_completed, blocks_placed, self_tests_passed, functional_pass,
-fidelity_score, action_pred, action_true, format_valid, latency_s, tokens_in, tokens_out`.
+`run_id, experiment, task_id, tier, model, condition, repeat, seed`, then:
 
+- Planner call: `planner_valid` (the answer is a JSON object with a string `reply` and an `action` that
+  is exactly one of the actions), `action_pred`, `action_true` (`build` for build runs, the label for
+  utterances), `action_lenient` (what Jen's forgiving parser would do; utterances), `spec_present`,
+  `spec_json`.
+- `route`: where the request went: `library`, `redstone`, `redstone_refused`, `generator`,
+  `no_generator`, `unsupported`, `no_spec`, `no_build` (the planner answered with another action).
+- Computed plan and build: `plan_valid` (the computed plan passed validation; empty if no plan was made),
+  `problems`, `error_types` (`category:count;...`: `format_invalid`, `unknown_block`, `invalid_state`,
+  `missing_support`, `size_limit`, `op_error`, `test_spec_error`, `test_failed`, `other`; for utterances
+  also `wrong_action`), `build_completed`, `blocks_placed`, `self_tests_passed` (`_count`, `_total`; only
+  when tests ran).
 - `functional_pass` and `fidelity_score` are **left empty**. The team fills them in by hand.
+- Time: `planner_latency_s` (the planner call), `generate_s` (generator or compiler), `time_to_build_s`
+  (run start → first block placed: the wait after the prompt), `latency_s` (sum of all model calls),
+  `wall_s` (whole run including building and testing). `tokens_in` / `tokens_out`, `calls`.
 - `model` is the model the server reported; `model_requested` what was asked for.
-- `repair_rounds` counts repairs after failed validation; `test_repair_rounds` repairs after failed
-  redstone tests.
-- `first_pass_valid` / `final_valid`: the first and the last plan passed validation (empty if no plan
-  came back at all).
-- `error_types`: `category:count;...` over all plans of the run. Categories: `truncated_json`,
-  `malformed_json`, `unknown_block`, `invalid_state`, `palette_error`, `missing_support`, `size_limit`,
-  `op_error`, `test_spec_error`, `test_failed`, `other`; for utterances `format_invalid`, `wrong_action`.
-- `latency_s`: sum of the model-call times of the run (request sent → full answer), so Jen's building
-  time is not included. `wall_s` is the whole run including building and testing.
-- `tokens_in` / `tokens_out`: summed over the run's calls; empty if the server didn't report usage.
-- `self_tests_passed`: the last test report of a redstone run had every test passing (`_count`, `_total`).
-- `format_valid` (utterances): the answer contains a JSON object with a string `reply` and an `action`
-  that is exactly one of the eight actions. `action_pred` is that action, or `none` when the format is
-  invalid. `action_lenient` is what Jen's own (more forgiving) parser would have done.
-- `remaining_errors`: the problems left when repair ran out (also in `run/logs/latest.log`).
-- `failure`: `timeout`, `empty_answer`, `context_overflow` (the request no longer fit the loaded context
-  length; not flagged, since a rerun with the same setting fails the same way), `infrastructure`,
-  `model_error`, `run_timeout` or `harness`.
-- `log_files`: the run's model logs in `run/logs/aibuilder/` (their names end with the `run_id`).
+- `failure`: `timeout`, `empty_answer`, `context_overflow`, `infrastructure`, `model_error`,
+  `run_timeout` or `harness`.
+- `plan_file`, `log_files` (the run's model logs in `run/logs/aibuilder/`), `started_at`.
 
 ## Logging of every model call (also outside the benchmark)
-- `run/logs/aibuilder/calls.csv`: one row per call with kind (build/talk), run tag, requested and reported
-  model, status, latency in ms, prompt and completion tokens, finish reason, seed, log file.
+- `run/logs/aibuilder/calls.csv`: one row per call with kind (talk, spec_edit), run tag,
+  requested and reported model, status, latency in ms, prompt and completion tokens, finish reason, seed,
+  log file.
 - Each `run/logs/aibuilder/*.md` log ends with a `## metrics` section with the same values.
 
-## Not done yet (Week 1–2 list)
+## Not done yet
 - Fixed camera positions and screenshots for blind rating.
 - `analyze.py` (the `/run-benchmark` skill creates it when results are summarised).
 - Each build starts at the same spot and the previous build is undone, but the world is not a fresh copy.
-  If the team wants a fresh superflat copy per run, that has to be done outside the mod.

@@ -1,8 +1,8 @@
 # AIBuilder: Jen, the AI builder bot
 
 A NeoForge mod made from an MCreator workspace. Jen is an NPC that turns plain-language requests into
-JSON build plans using a local model served by LM Studio, checks them, places them block by block,
-and tests redstone builds in the world. It is also the system under test for a research study
+a short build spec using a local model served by LM Studio (the planner), builds it from a library design,
+the redstone compiler or a voxel generator, places it block by block, and tests redstone builds in the world. It is also the system under test for a research study
 (see "Research study" below).
 
 ## Stack
@@ -49,30 +49,35 @@ MCreator owns some files and rewrites them whenever an element's code is unlocke
   doing anything else.
 
 ## Code map (`builder/`)
-Request → `SystemPrompt` + library examples → `llm/LlmClient` (OpenAI-compatible) → `plan/PlanParser`
-→ `plan/PlanValidator` (support checks) → repair loop (`maxRepairAttempts`) → `plan/PlanTransform`
-(rotation) → `BuildJob` (phase order, undo, neighbour-shape updates) → `goals/JenBuildGoal` (places
-blocks; flies if the flying update is applied) → `RedstoneTester` → repair on failure.
+Request → `talk/TalkManager`: one planner call (`llm/LlmClient`, JSON schema `{reply, action, prompt, spec}`)
+→ `talk/BuildRouter`: library design | `redstone/LogicCompiler` | `gen/GeneratedBuild` (voxel generator) |
+"can't build that yet" → `plan/PlanParser` → `plan/PlanValidator` → `plan/PlanTransform` (rotation) →
+`BuildJob` (phase order, undo, neighbour-shape updates) → `goals/JenBuildGoal` (places blocks; flies if the
+flying update is applied) → `RedstoneTester` (failures are reported; there is no repair loop).
+No model writes blocks (decided 6 Dec 2026; the study version with the block-plan path is tag `study-v1`).
+Edits are spec edits: `BuildRouter.edit` sends the current spec plus the change (`PlannerSpec.EDIT_PROMPT`),
+then repaints (`Mode.OVERLAY`, style only, same seed) or regenerates (`Mode.REPLACE`, same seed).
 - `BuilderManager`: per-Jen session state and orchestration.
 - `AIBuilderCommands`: `/aibuild`.
 - `AIBuilderConfig`: JSON config.
 - `JenRegistry`: one Jen per world (SavedData).
-- `talk/`: chat replies as `{reply, action}`. Sends the last 12 messages and a game-state note.
+- `talk/`: chat replies as `{reply, action, prompt, spec}` (`PlannerSpec` holds the spec schema and the edit prompt).
+  Sends the last messages and a game-state note. In a benchmark run (session has a `RunTrace`) a turn is isolated.
 - Offline fallback: `llm/ModelStatus` checks `GET /models` every `modelCheckSeconds` and is updated by every
-  real call; while OFFLINE (`fallbackActive()`, never during a benchmark or `DistillGenerator` run) requests
+  real call; while OFFLINE (`fallbackActive()`, never during a benchmark) requests
   get quick answers and `goals/JenIdleGoal` runs (stay near owner, look at players, tidy items, torches).
 - `library/`: schematic import (.litematic, .schem v1–3, legacy .schematic, .nbt), the teach-by-demonstration
-  recorder and training JSONL. `train/VoxelExporter` writes voxel samples (`/aibuild train voxels`, format in AIBUILDER.md). `LibraryWatcher` imports designs dropped into `library/` (every 5 s, once the file
+  recorder. `train/VoxelExporter` writes voxel samples (`/aibuild train voxels`, format in AIBUILDER.md). `LibraryWatcher` imports designs dropped into `library/` (every 5 s, once the file
   stops changing) and writes a `.meta.json` (description, tags, `rotate` from the door side) when none exists.
   Schematic imports drop air and sit on y = 0 (`Entry.trimAir`).
 
 - `gen/` (post-study): `VoxelGenerator` runs the trained voxel model (ONNX Runtime, files in `config/aibuilder/generator/`),
-  `VoxelDecoder` maps slots to blocks with a style palette, `GeneratedBuild` makes plan JSON with a `generate` op (talk specs,
-  `/aibuild generate`). ONNX Runtime is added in `mcreator.gradle` (jarJar). After changing `mcreator.gradle`, delete
+  `VoxelDecoder` maps slots to blocks with a style palette, `GeneratedBuild` makes plan JSON with a `generate` op (planner specs,
+  offline builds, `/aibuild generate`). ONNX Runtime is added in `mcreator.gradle` (jarJar). After changing `mcreator.gradle`, delete
   `.gradle/configuration-cache/`: the configuration cache does not notice changes to that file.
 - `redstone/` (post-study): the redstone compiler (`misc/docs/REDSTONE.md`). `LogicSpec` parses lever-to-lamp logic,
-  `LogicCompiler` turns it into torch-NOR gates with truth-table tests, `WiringRouter` lays wire on one layer. No model;
-  `/aibuild redstone`. Circuits that need a wire crossing are refused for now.
+  `LogicCompiler` turns it into torch-NOR gates with truth-table tests, `WiringRouter` lays wire on one layer. Used for spec `logic`
+  and `/aibuild redstone`. Circuits that need a wire crossing are refused for now.
 
 Plan frame: +x east, +z south, the front faces south. Plan ops are `fill`, `hollow`, `walls`, `set`,
 `blocks`, `layers`, `module` and `generate`, plus `tests` for redstone.
@@ -81,9 +86,11 @@ Plan frame: +x east, +z south, the front faces south. Plan ops are `fill`, `holl
 - `run/config/aibuilder/aibuilder.json` holds the user's own settings: `baseUrl` `http://127.0.0.1:1234/v1`,
   `model` `qwen/qwen3.5-9b`. Never rewrite this file. Change single keys only after asking, and back it up
   first. A hook asks the user before edits.
-- `system_prompt.md` and `talk_prompt.md` sit in the same folder. They are written from the Java defaults
-  on first run, and after that the .md file wins. Changing `SystemPrompt.java` alone does not change an
-  existing install.
+- `talk_prompt.md` sits in the same folder. It is written from the Java default on first run, and after that
+  the .md file wins. The spec part of the prompt always comes from `PlannerSpec`. `system_prompt.md` (the
+  old block-plan prompt) is no longer read; the user wants it kept on disk for later survival tasks.
+- `AIBuilderConfig.reload()` only adds missing keys to aibuilder.json (backup first); it never removes or
+  rewrites the user's keys.
 - `library/` holds designs and `training/` holds JSONL datasets.
 - Logs: `run/logs/latest.log` (game) and `run/logs/aibuilder/*.md` (every model request and answer).
   Read these before guessing at a bug.
@@ -92,33 +99,27 @@ Plan frame: +x east, +z south, the front faces south. Plan ops are `fill`, `holl
 
 ## LM Studio
 - OpenAI-compatible server at `http://127.0.0.1:1234/v1`. Check it with `curl http://127.0.0.1:1234/v1/models`.
-- One model on the GPU serves both talk and building.
-- It rejects `response_format: json_object`, so `jsonMode` stays false. It supports JSON-schema output
-  (needed for S5).
+- One model on the GPU serves talk and planning (the planner is the talk call).
+- It rejects `response_format: json_object`; every call uses JSON-schema output instead.
 
 ## Research study (course: Applied Research Methodology)
 The proposal, deck and script are in `misc/research/`. The revised clean .docx/.pdf is the source of
-truth. Experimental switches:
+truth. The study ran on the block-plan pipeline, frozen as the git tag `study-v1` (switches S1 repair loop,
+S2 redstone tests, S3 library examples, S4 game-state context, S5 schema output; Table V columns).
+Analyse or rerun study data from that tag, never from this branch.
 
-| Switch | What it does | Config |
-|--------|--------------|--------|
-| S1 | repair loop | `maxRepairAttempts`: 2 = on, 0 = off |
-| S2 | in-world redstone tests | `runRedstoneTests` |
-| S3 | library examples | `libraryExamples`: 2 = on, 0 = off |
-| S4 | game-state context in talk | `talkGameState` (default true) |
-| S5 | JSON-schema-constrained talk output | `talkSchemaOutput` (default false) |
-
-- Measurement code (Week 1) is in `builder/bench/`, documented in `benchmark/README.md`:
-  - harness: `/aibuild bench setstart|check|run|status|stop` (ops only); switches are set in memory via
+This branch (post-study) keeps only S2 (`runRedstoneTests`) and S4 (`talkGameState`); talk output is
+always schema-constrained.
+- Bench v2 is in `builder/bench/`, documented in `benchmark/README.md`:
+  - harness: `/aibuild bench setstart|check|run|status|stop` (ops only); experiments `v2-build`
+    (full / no-test / no-context) and `v2-talk` (context-on / context-off). Switches are set in memory via
     `AIBuilderConfig.setOverride`, never written to aibuilder.json
-  - CSV run logger: `benchmark/data/<experiment>.csv` (Table V fields), final plans in `benchmark/data/plans/`
+  - CSV run logger: `benchmark/data/<experiment>.csv` (planner, route, plan, build and timing columns),
+    computed plans in `benchmark/data/plans/`
   - latency, model and tokens for every call: `run/logs/aibuilder/calls.csv` and `## metrics` in each .md log
-  - seed: config `seed` (-1 = not sent); the harness uses 1000 + repeat
-  - remaining errors when repair runs out: `latest.log` and the `remaining_errors` column
+  - seed: config `seed` (-1 = not sent); the harness uses 1000 + repeat (model and generator)
 - Still to add: fixed camera positions for screenshots, `benchmark/analyze.py`. The team writes
   `benchmark/tasks.json` and `benchmark/utterances.csv`; the `.example` files only show the format.
-- Once data collection starts, the version is frozen: only measurement code may change, never Jen's
-  behaviour.
 - `/run-benchmark` runs and summarises a condition. Never invent or estimate results. Fidelity and
   functional checks are human-rated.
 
