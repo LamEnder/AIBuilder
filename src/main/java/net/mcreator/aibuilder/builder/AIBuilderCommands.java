@@ -23,7 +23,6 @@ import com.mojang.brigadier.arguments.IntegerArgumentType;
 import net.mcreator.aibuilder.builder.bench.BenchmarkHarness;
 import net.mcreator.aibuilder.builder.library.BlueprintLibrary;
 import net.mcreator.aibuilder.builder.library.BlueprintRecorder;
-import net.mcreator.aibuilder.builder.library.TrainingData;
 import net.mcreator.aibuilder.builder.plan.PlanValidator;
 
 import java.util.List;
@@ -67,7 +66,6 @@ public final class AIBuilderCommands {
 				.then(Commands.literal("status").executes(c -> player(c, p -> BuilderManager.say(p, BuilderManager.status(p)))))
 				.then(Commands.literal("reload").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS)).executes(c -> {
 					AIBuilderConfig.reload();
-					AIBuilderConfig.systemPrompt();
 					AIBuilderConfig.talkPrompt();
 					net.mcreator.aibuilder.builder.llm.LlmClient.clearModelCache();
 					net.mcreator.aibuilder.builder.llm.ModelStatus.check(c.getSource().getServer());
@@ -133,7 +131,8 @@ public final class AIBuilderCommands {
 		}
 		net.mcreator.aibuilder.AibuilderMod.LOGGER.info("[AIBuilder] redstone compiler: {} -> {} gates, {} repeaters, {}x{}; {}", logic, r.gates(), r.repeaters(), r.width(), r.length(), r.netlist());
 		BuilderManager.buildComputed(p, "redstone logic: " + logic, r.planJson(),
-				"Wiring \"" + logic.trim() + "\": " + r.gates() + " torch gates, " + r.repeaters() + " repeaters, " + r.width() + "x" + r.length() + " blocks.");
+				"Wiring \"" + logic.trim() + "\": " + r.gates() + " torch gates, " + r.repeaters() + " repeaters, " + r.width() + "x" + r.length() + " blocks.",
+				new BuilderManager.Built("redstone", null, 0, logic.trim()), BuilderManager.Mode.NEW);
 	}
 
 	private static final SuggestionProvider<CommandSourceStack> NAMES = (c, b) -> SharedSuggestionProvider.suggest(BlueprintLibrary.names(), b);
@@ -162,17 +161,7 @@ public final class AIBuilderCommands {
 								.then(Commands.argument("description", StringArgumentType.greedyString()).executes(c -> learn(c, StringArgumentType.getString(c, "description"))))))))
 				.then(Commands.literal("record").executes(c -> player(c, BuilderManager::recordLastBlueprint)))
 				.then(Commands.literal("describe").then(Commands.argument("name", StringArgumentType.word()).suggests(NAMES)
-						.then(Commands.argument("text", StringArgumentType.greedyString()).executes(AIBuilderCommands::describe))))
-				.then(Commands.literal("export").executes(c -> {
-					try {
-						int n = TrainingData.exportLibrary();
-						c.getSource().sendSuccess(() -> Component.literal("[AIBuilder] Wrote " + n + " examples to " + BlueprintLibrary.trainingDir().resolve("library_dataset.jsonl")
-								+ " (designs without a description are skipped). Verified model builds are collected in verified_builds.jsonl."), false);
-					} catch (Exception e) {
-						c.getSource().sendFailure(Component.literal("[AIBuilder] Export failed: " + e.getMessage()));
-					}
-					return 1;
-				}));
+						.then(Commands.argument("text", StringArgumentType.greedyString()).executes(AIBuilderCommands::describe))));
 	}
 
 	private static final SuggestionProvider<CommandSourceStack> EXPERIMENTS = (c, b) -> SharedSuggestionProvider.suggest(BenchmarkHarness.EXPERIMENTS.keySet(), b);

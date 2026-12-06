@@ -34,7 +34,7 @@ import java.util.Set;
 public final class BenchData {
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
-	/** One benchmark item: a build task (exp1/exp2) or a labeled utterance (exp3a/exp3b). */
+	/** One benchmark item: a build task (v2-build) or a labeled utterance (v2-talk). */
 	public record Item(String id, String tier, String text, @Nullable String label, boolean inExp3b) {
 	}
 
@@ -42,15 +42,22 @@ public final class BenchData {
 	public record Start(String dimension, double x, double y, double z, float yaw) {
 	}
 
-	/** Fields of the run record (proposal Table V), then extra fields for checking and analysis. */
+	/**
+	 * Fields of the run record, bench v2 (planner -> library / redstone compiler / voxel generator). The study's Table V
+	 * columns (first_pass_valid, repair_rounds, ...) belong to the old pipeline, kept on the tag study-v1.
+	 */
 	public static final List<String> COLUMNS = List.of(
-			// Table V
-			"run_id", "experiment", "task_id", "tier", "model", "condition", "repeat", "seed", "first_pass_valid", "final_valid", "repair_rounds", "error_types",
-			"build_completed", "blocks_placed", "self_tests_passed", "functional_pass", "fidelity_score", "action_pred", "action_true", "format_valid", "latency_s",
-			"tokens_in", "tokens_out",
-			// extra
-			"order_index", "model_requested", "test_repair_rounds", "self_tests_passed_count", "self_tests_total", "action_lenient", "calls", "wall_s", "failure",
-			"failure_detail", "flagged", "flag_reason", "retry_of", "remaining_errors", "plan_file", "log_files", "started_at");
+			"run_id", "experiment", "task_id", "tier", "model", "condition", "repeat", "seed",
+			// planner call
+			"planner_valid", "action_pred", "action_true", "action_lenient", "spec_present", "route",
+			// computed plan and build
+			"plan_valid", "problems", "error_types", "build_completed", "blocks_placed", "self_tests_passed", "self_tests_passed_count", "self_tests_total",
+			// human-rated later
+			"functional_pass", "fidelity_score",
+			// time and cost
+			"planner_latency_s", "generate_s", "time_to_build_s", "latency_s", "tokens_in", "tokens_out", "calls", "wall_s",
+			// bookkeeping
+			"order_index", "model_requested", "failure", "failure_detail", "flagged", "flag_reason", "retry_of", "plan_file", "spec_json", "log_files", "started_at");
 
 	private BenchData() {
 	}
@@ -100,7 +107,7 @@ public final class BenchData {
 		return out;
 	}
 
-	/** benchmark/utterances.csv: utterance_id,text,label[,category][,exp3b] with label among Jen's 8 actions and exp3b = 1 for the 40 Exp. 3b items. */
+	/** benchmark/utterances.csv: utterance_id,text,label[,category][,exp3b] with label among Jen's actions (the exp3b column is ignored by bench v2). */
 	public static List<Item> utterances() throws IOException {
 		Path f = dir().resolve("utterances.csv");
 		if (!Files.exists(f))

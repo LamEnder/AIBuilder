@@ -131,6 +131,12 @@
           "items": {
             "type": "string"
           }
+        },
+        "logic": {
+          "type": "string"
+        },
+        "library": {
+          "type": "string"
         }
       },
       "required": [
@@ -140,7 +146,9 @@
         "roof",
         "style",
         "features",
-        "modules"
+        "modules",
+        "logic",
+        "library"
       ],
       "additionalProperties": false
     }

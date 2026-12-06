@@ -16,12 +16,13 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Roadmap Phase D: the optional "spec" object in talk replies. With action "build", a small model describes WHAT to
- * build in a few fields instead of writing blocks:
+ * The "spec" object of the planner/talk reply. With action "build", the model describes WHAT to build in a few fields; it
+ * never writes blocks or coordinates:
  * {"kind": "house", "footprint": [9, 7], "floors": 2, "roof": "gable",
- *  "style": {"wall": "spruce_planks", "roof": "dark_oak_stairs", ...}, "features": ["door", "windows"], "modules": []}
- * The voxel generator (Phase C) will turn it into geometry. Until then the build still goes through the old path
- * (the "prompt" text, or {@link #describe} of the spec when the prompt is empty). Switched on by config talkSpec.
+ *  "style": {"wall": "spruce_planks", "roof": "dark_oak_stairs", ...}, "features": ["door", "windows"], "modules": [],
+ *  "logic": "", "library": ""}
+ * {@code talk/BuildRouter} turns it into a build: a named library design, the redstone compiler ("logic"), or the voxel
+ * generator. Edits send the current spec plus the instruction back ({@link #EDIT_PROMPT}, {@link #editSchema()}).
  */
 public final class PlannerSpec {
 	public static final List<String> KINDS = List.of("house", "cabin", "cottage", "tower", "bridge", "barn", "shop", "church", "temple", "castle",
@@ -32,20 +33,53 @@ public final class PlannerSpec {
 	/** Style slots: the material roles of the voxel export (palette "role"). */
 	public static final List<String> STYLE_SLOTS = List.of("wall", "roof", "floor", "frame", "glass", "accent");
 
-	public static final String PROMPT_SECTION = """
-
-			When action is "build", also add a "spec" object that describes the build in a few fields (no blocks):
-			"spec": {"kind": "house", "footprint": [9, 7], "floors": 1, "roof": "gable", "style": {"wall": "spruce_planks", "roof": "spruce_stairs", "floor": "oak_planks", "frame": "spruce_log", "glass": "glass_pane", "accent": "cobblestone"}, "features": ["door", "windows", "lights"], "modules": []}
+	/** The spec fields, shared by the talk prompt and the spec-edit prompt. */
+	private static final String FIELDS = """
 			- kind: house, cabin, cottage, tower, bridge, barn, shop, church, temple, castle, wall, gate, well, windmill, lighthouse, shelter, farm, garden, statue, redstone or other
 			- footprint: [width, depth] in blocks, 3 to 32 each; floors: 1 to 4
 			- roof: gable, hip, flat, dome, pyramid or none
 			- style: Minecraft block ids (without "minecraft:") for the slots wall, roof, floor, frame, glass, accent; leave out slots you don't care about
 			- features: any of door, windows, chimney, porch, balcony, fence, garden, path, bed, storage, crafting, furnace, lights, stairs, basement, second_floor, tower, bell, water
 			- modules: names of redstone modules for redstone requests (e.g. "piston_door_2x2", "t_flip_flop", "clock", "pulse_extender"), otherwise []
-			Use what the player said; pick sensible defaults for the rest. Keep "prompt" as a one-line description too. For every other action leave "spec" out.
+			- logic: for a redstone circuit of levers and lamps, the lamp outputs as boolean expressions of the lever inputs, e.g. "light = a and not b" or "x = a xor b; y = a and b" (at most 4 inputs and 4 outputs; and, or, not, xor, parentheses); otherwise ""
+			- library: the exact name of one of Jen's saved designs if the player asks for it by name, otherwise ""
 			""";
 
 	private PlannerSpec() {
+	}
+
+	/** Added to the talk prompt: how to fill in "spec" for action "build", plus the names of the saved designs. */
+	public static String promptSection() {
+		List<String> designs = net.mcreator.aibuilder.builder.library.BlueprintLibrary.names(40);
+		return """
+
+				When action is "build", also add a "spec" object that describes the build in a few fields (no blocks, no coordinates):
+				"spec": {"kind": "house", "footprint": [9, 7], "floors": 1, "roof": "gable", "style": {"wall": "spruce_planks", "roof": "spruce_stairs", "floor": "oak_planks", "frame": "spruce_log", "glass": "glass_pane", "accent": "cobblestone"}, "features": ["door", "windows", "lights"], "modules": [], "logic": "", "library": ""}
+				""" + FIELDS + """
+				Use what the player said; pick sensible defaults for the rest. Keep "prompt" as a one-line description too. For every other action leave "spec" out.
+				""" + (designs.isEmpty() ? "Jen has no saved designs yet.\n" : "Jen's saved designs: " + String.join(", ", designs) + "\n");
+	}
+
+	/** System prompt of the spec-edit call: current spec + the player's change -> the complete new spec. */
+	public static final String EDIT_PROMPT = """
+			You are Jen, a Minecraft builder. The player wants to change the build you just made. You get its current spec (a short
+			description of the build, not blocks) and the change. Answer with JSON: {"reply": "<one short sentence to the player>", "spec": <the COMPLETE new spec>}.
+			Change only what the player asked for and copy every other field exactly. Spec fields:
+			""" + FIELDS;
+
+	/** Schema of the spec-edit answer: {"reply": string, "spec": spec}. */
+	public static JsonObject editSchema() {
+		JsonObject props = new JsonObject();
+		props.add("reply", type("string"));
+		props.add("spec", schema());
+		JsonObject o = type("object");
+		o.add("properties", props);
+		JsonArray req = new JsonArray();
+		req.add("reply");
+		req.add("spec");
+		o.add("required", req);
+		o.addProperty("additionalProperties", false);
+		return o;
 	}
 
 	/** JSON schema of the spec object. */
@@ -81,10 +115,12 @@ public final class PlannerSpec {
 		JsonObject modules = type("array");
 		modules.add("items", type("string"));
 		props.add("modules", modules);
+		props.add("logic", type("string"));
+		props.add("library", type("string"));
 		JsonObject o = type("object");
 		o.add("properties", props);
 		JsonArray req = new JsonArray();
-		for (String r : List.of("kind", "footprint", "floors", "roof", "style", "features", "modules"))
+		for (String r : List.of("kind", "footprint", "floors", "roof", "style", "features", "modules", "logic", "library"))
 			req.add(r);
 		o.add("required", req);
 		o.addProperty("additionalProperties", false);
@@ -105,7 +141,7 @@ public final class PlannerSpec {
 		return o;
 	}
 
-	/** One-line build description from a spec, for the old (LLM-writes-blocks) build path. */
+	/** One-line build description from a spec (generator conditioning text when the planner gave no "prompt"). */
 	public static String describe(JsonObject spec) {
 		StringBuilder sb = new StringBuilder("a");
 		String roof = str(spec, "roof");
@@ -145,8 +181,8 @@ public final class PlannerSpec {
 	 */
 	public static void writeEvalFiles(Path out) throws IOException {
 		Files.createDirectories(out);
-		Files.writeString(out.resolve("talk_system.md"), TalkManager.systemPrompt(true), StandardCharsets.UTF_8);
-		Files.writeString(out.resolve("talk_schema.json"), new GsonBuilder().setPrettyPrinting().create().toJson(TalkManager.replySchema(true)),
+		Files.writeString(out.resolve("talk_system.md"), TalkManager.systemPrompt(), StandardCharsets.UTF_8);
+		Files.writeString(out.resolve("talk_schema.json"), new GsonBuilder().setPrettyPrinting().create().toJson(TalkManager.replySchema()),
 				StandardCharsets.UTF_8);
 	}
 

@@ -11,7 +11,6 @@ import net.mcreator.aibuilder.AibuilderMod;
 import net.mcreator.aibuilder.builder.AIBuilderConfig;
 import net.mcreator.aibuilder.builder.BuilderManager;
 import net.mcreator.aibuilder.builder.bench.BenchmarkHarness;
-import net.mcreator.aibuilder.builder.train.DistillGenerator;
 
 import java.net.ConnectException;
 import java.net.URI;
@@ -48,7 +47,7 @@ public final class ModelStatus {
 
 	/** Offline fallback is on, the model is known to be unreachable, and no measurement run is going on. */
 	public static boolean fallbackActive() {
-		return state == State.OFFLINE && AIBuilderConfig.get().offlineFallback && !BenchmarkHarness.running() && !DistillGenerator.running();
+		return state == State.OFFLINE && AIBuilderConfig.get().offlineFallback && !BenchmarkHarness.running();
 	}
 
 	public static String describe() {
@@ -150,7 +149,7 @@ public final class ModelStatus {
 		if (old == s)
 			return;
 		AibuilderMod.LOGGER.info("[AIBuilder] Model status: {} -> {}{}", old, s, why.isEmpty() ? "" : " (" + why + ")");
-		if (!AIBuilderConfig.get().offlineFallback || BenchmarkHarness.running() || DistillGenerator.running())
+		if (!AIBuilderConfig.get().offlineFallback || BenchmarkHarness.running())
 			return;
 		String msg = s == State.OFFLINE ? "I can't reach my model (" + why + "). Until it's back I'll keep you company and tidy up, and simple commands still work."
 				: old == State.OFFLINE ? "My model is back. I can design builds again!" : null;

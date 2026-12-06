@@ -12,7 +12,6 @@ import net.minecraft.world.phys.AABB;
 
 import net.mcreator.aibuilder.AibuilderMod;
 import net.mcreator.aibuilder.builder.llm.LlmClient;
-import net.mcreator.aibuilder.builder.llm.LlmClient.Message;
 import net.mcreator.aibuilder.builder.llm.ModelStatus;
 import net.mcreator.aibuilder.builder.plan.BuildPlan;
 import net.mcreator.aibuilder.builder.plan.PlanParser;
@@ -21,7 +20,6 @@ import net.mcreator.aibuilder.builder.plan.PlanValidator;
 import net.mcreator.aibuilder.builder.talk.TalkManager;
 import net.mcreator.aibuilder.builder.bench.RunTrace;
 import net.mcreator.aibuilder.builder.library.BlueprintLibrary;
-import net.mcreator.aibuilder.builder.library.TrainingData;
 import net.mcreator.aibuilder.entity.JenEntity;
 import net.mcreator.aibuilder.init.AibuilderModEntities;
 
@@ -39,8 +37,9 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * The design loop: prompt -> model -> parse/validate (-> repair) -> Jen builds -> redstone tests (-> repair + rebuild).
- * One {@link Session} per Jen. Everything here runs on the server thread except the HTTP call.
+ * Builds: a computed plan (voxel generator, redstone compiler, library design) -> parse/validate -> Jen builds -> redstone
+ * tests. The model never writes blocks: {@code talk/BuildRouter} picks the route from the planner's spec. One {@link Session}
+ * per Jen. Everything here runs on the server thread except generation.
  */
 public final class BuilderManager {
 	public enum State {
@@ -58,10 +57,8 @@ public final class BuilderManager {
 		@Nullable PlanTransform transform;
 		@Nullable String originalPrompt;
 		@Nullable BuildPlan lastPlan;
-		List<Message> conversation = new ArrayList<>();
-		int repairsLeft;
-		/** The next accepted plan replaces the structure that is currently in the world (edit / test repair). */
-		boolean rebuildPending;
+		/** Where the last build came from (route, spec, generator seed and text), for spec edits. Null before the first build. */
+		@Nullable Built built;
 		/** The current job is a library blueprint (no model involved). */
 		@Nullable String blueprint;
 		BlockPos anchorFeet = BlockPos.ZERO;
@@ -98,6 +95,14 @@ public final class BuilderManager {
 
 		public void setTrace(@Nullable RunTrace t) {
 			trace = t;
+		}
+
+		public @Nullable RunTrace trace() {
+			return trace;
+		}
+
+		public @Nullable Built built() {
+			return built;
 		}
 	}
 
@@ -237,33 +242,32 @@ public final class BuilderManager {
 
 	// ------------------------------------------------------------------ requests
 
+	/**
+	 * A build request in words (/aibuild &lt;text&gt;, "jen, build ..."): one planner call ({@link TalkManager#talk} with build intent)
+	 * returns a spec, and {@code talk/BuildRouter} builds it. While the model is offline, ordinary buildings still come from the
+	 * voxel generator (from the text alone) and everything else gets the library offer.
+	 */
 	public static void requestBuild(ServerPlayer player, String prompt) {
-		JenEntity jen = findOrSummonJen(player, () -> requestBuild(player, prompt));
-		if (jen == null)
-			return; // she is on her way (or the reason was told to the player)
-		Session s = session(jen);
-		if (s.state != State.IDLE) {
-			say(player, "I'm busy (" + s.state.name().toLowerCase() + "). Say \"jen stop\" or use /aibuild cancel first.");
-			return;
-		}
 		if (ModelStatus.fallbackActive()) {
-			sayOffline(player, prompt);
+			offlineBuild(player, prompt);
 			return;
 		}
-		AIBuilderConfig cfg = AIBuilderConfig.get();
-		s.generation++;
-		s.rebuildPending = false;
-		s.originalPrompt = prompt;
-		s.transform = null;
-		s.anchorFeet = player.blockPosition();
-		s.anchorFacing = player.getDirection();
-		s.repairsLeft = cfg.maxRepairAttempts;
-		s.conversation = new ArrayList<>();
-		s.conversation.add(Message.system(AIBuilderConfig.systemPrompt() + net.mcreator.aibuilder.builder.gen.GeneratedBuild.promptSection()));
-		s.conversation.add(Message.user(buildRequest(prompt)));
-		s.blueprint = null;
-		say(player, "Designing \"" + prompt + "\"...");
-		ask(player.level().getServer(), jen, s);
+		TalkManager.talk(player, prompt, true);
+	}
+
+	/** A change to the last build (/aibuild edit, "jen, change ..."): a spec edit, see {@code BuildRouter.edit}. */
+	public static void requestEdit(ServerPlayer player, String instruction) {
+		net.mcreator.aibuilder.builder.talk.BuildRouter.edit(player, instruction);
+	}
+
+	private static void offlineBuild(ServerPlayer player, String prompt) {
+		if (net.mcreator.aibuilder.builder.gen.VoxelGenerator.available() && net.mcreator.aibuilder.builder.gen.GeneratedBuild.suitsText(prompt)) {
+			long seed = net.mcreator.aibuilder.builder.gen.GeneratedBuild.newSeed();
+			buildComputed(player, prompt, net.mcreator.aibuilder.builder.gen.GeneratedBuild.fromText(prompt, seed),
+					"My model is offline, so I'll imagine \"" + LlmClient.truncate(prompt, 60) + "\" from your words alone...", new Built("generator", null, seed, prompt), Mode.NEW);
+			return;
+		}
+		sayOffline(player, prompt);
 	}
 
 	/** Model offline: say so, and offer what can be built without it (library designs, best matches first). */
@@ -271,33 +275,32 @@ public final class BuilderManager {
 		List<BlueprintLibrary.Entry> matches = BlueprintLibrary.search(prompt, 5);
 		List<BlueprintLibrary.Entry> offer = matches.isEmpty() ? BlueprintLibrary.all().stream().limit(8).toList() : matches;
 		String designs = offer.stream().map(e -> e.name).collect(java.util.stream.Collectors.joining(", "));
-		say(player, "I can't design \"" + LlmClient.truncate(prompt, 60) + "\" without my model, and it's offline right now. "
+		say(player, "I can't plan \"" + LlmClient.truncate(prompt, 60) + "\" without my model, and it's offline right now. "
 				+ (designs.isEmpty() ? "My library is empty, so I can't build anything new until it's back."
 						: "From my library I can build " + (matches.isEmpty() ? "" : "(closest first) ") + designs + ". Use /aibuild library build <name>."));
 	}
 
-	/** The user message of a build request, exactly as the model sees it (also used to make training data). */
-	public static String buildRequest(String prompt) {
-		AIBuilderConfig cfg = AIBuilderConfig.get();
-		return "Build this: " + prompt + "\n\nLimits: at most " + cfg.maxSize + " blocks along any axis and " + cfg.maxBlocks
-				+ " block placements in total. Answer with the JSON plan only." + BlueprintLibrary.promptSection(prompt);
+	/** What a computed build came from, kept in the session so it can be edited: route, spec, generator seed and text. */
+	public record Built(String route, com.google.gson.@Nullable JsonObject spec, long seed, String genText) {
 	}
 
-	/**
-	 * Builds plan JSON whose design comes from the voxel generator (talk builds with a spec, /aibuild generate). Needs no plan model,
-	 * so it also works while the model is offline. Generation runs off the server thread; then the plan goes through the normal
-	 * parse/validate/build path. Later edits go to the plan model with this plan JSON (the generate op keeps its seed).
-	 */
+	/** NEW: a new build in front of the player. REPLACE: remove the last build, then build at the same place (structural edit). OVERLAY: build over the last one, only changed blocks are placed (palette edit). */
+	public enum Mode {
+		NEW, REPLACE, OVERLAY
+	}
+
+	/** /aibuild generate (no planner call): plan JSON from the voxel generator. */
 	public static void buildGenerated(ServerPlayer player, String description, String planJson) {
-		buildComputed(player, description, planJson, "Imagining \"" + LlmClient.truncate(description, 80) + "\"...");
+		buildComputed(player, description, planJson, "Imagining \"" + LlmClient.truncate(description, 80) + "\"...", null, Mode.NEW);
 	}
 
 	/**
-	 * Builds plan JSON that was computed without the plan model (voxel generator, redstone compiler). Generate ops run off the
-	 * server thread first; tests in the plan run as usual. No repair: problems are reported.
+	 * Builds plan JSON that was computed without a plan-writing model (voxel generator, redstone compiler). Generate ops run off
+	 * the server thread first; then the plan is parsed, validated and built. Tests in the plan run as usual; problems are reported
+	 * (there is no repair loop).
 	 */
-	public static void buildComputed(ServerPlayer player, String description, String planJson, String saying) {
-		JenEntity jen = findOrSummonJen(player, () -> buildComputed(player, description, planJson, saying));
+	public static void buildComputed(ServerPlayer player, String description, String planJson, String saying, @Nullable Built built, Mode mode) {
+		JenEntity jen = findOrSummonJen(player, () -> buildComputed(player, description, planJson, saying, built, mode));
 		if (jen == null)
 			return;
 		Session s = session(jen);
@@ -305,27 +308,74 @@ public final class BuilderManager {
 			say(player, "I'm busy (" + s.state.name().toLowerCase() + "). Say \"jen stop\" or use /aibuild cancel first.");
 			return;
 		}
+		if (mode != Mode.NEW && (s.transform == null || s.lastPlan == null)) {
+			say(player, "There is nothing to change yet. Ask me to build something first.");
+			return;
+		}
 		s.generation++;
 		int gen = s.generation;
-		s.rebuildPending = false;
 		s.originalPrompt = description;
-		s.transform = null;
-		s.anchorFeet = player.blockPosition();
-		s.anchorFacing = player.getDirection();
-		s.repairsLeft = 0; // nothing to repair with: problems are reported instead
-		s.conversation = new ArrayList<>();
-		s.conversation.add(Message.system(AIBuilderConfig.systemPrompt() + net.mcreator.aibuilder.builder.gen.GeneratedBuild.promptSection()));
-		s.conversation.add(Message.user(buildRequest(description)));
+		if (mode == Mode.NEW) {
+			s.transform = null;
+			s.anchorFeet = player.blockPosition();
+			s.anchorFacing = player.getDirection();
+		}
 		s.blueprint = null;
+		s.built = built;
 		s.state = State.THINKING;
 		say(player, saying);
 		MinecraftServer server = player.level().getServer();
+		RunTrace trace = s.trace;
+		long t0 = System.nanoTime();
 		java.util.concurrent.CompletableFuture.runAsync(() -> net.mcreator.aibuilder.builder.gen.VoxelGenerator.warm(planJson))
 				.whenComplete((v, err) -> server.execute(() -> {
 					if (s.generation != gen)
 						return;
-					handleAnswer(server, jen, s, planJson);
+					if (trace != null)
+						trace.generated((System.nanoTime() - t0) / 1_000_000);
+					acceptPlan(server, jen, s, planJson, mode);
 				}));
+	}
+
+	/** Parses and validates a computed plan and starts the build (or reports the problems). */
+	private static void acceptPlan(MinecraftServer server, JenEntity jen, Session s, String planJson, Mode mode) {
+		ServerPlayer owner = owner(server, s);
+		BuildPlan plan;
+		List<String> warnings;
+		try {
+			plan = PlanParser.parse(planJson);
+			PlanValidator.Result v = PlanValidator.validate(plan);
+			if (!v.ok())
+				throw new PlanParser.PlanException(v.errors());
+			warnings = v.warnings();
+		} catch (PlanParser.PlanException e) {
+			if (s.trace != null)
+				s.trace.planInvalid(e.problems);
+			AibuilderMod.LOGGER.warn("[AIBuilder] Computed plan for \"{}\" has problems:\n- {}", s.originalPrompt, String.join("\n- ", e.problems));
+			s.state = State.IDLE;
+			TalkManager.note(s.jenId, "Could not build " + s.originalPrompt + ": " + LlmClient.truncate(e.problems.get(0), 120));
+			say(owner, "Sorry, that didn't work out: " + LlmClient.truncate(e.problems.get(0), 240)
+					+ (e.problems.size() > 1 ? " (and " + (e.problems.size() - 1) + " more problem(s), see the log)" : ""));
+			return;
+		}
+		if (s.trace != null)
+			s.trace.planValid(plan.json);
+		ServerLevel level = (ServerLevel) jen.level();
+		if (s.transform == null)
+			s.transform = PlanTransform.inFrontOf(plan, s.anchorFeet, s.anchorFacing, AIBuilderConfig.get().buildDistance);
+		if (mode == Mode.REPLACE && !s.undo.isEmpty())
+			BuildJob.restore(level, s.undo.pop()); // the old version goes first, so its blocks don't stay behind
+		s.lastPlan = plan;
+		// an overlay keeps the old blocks: the job then only places what changed (BuildJob skips positions that already match)
+		s.job = new BuildJob(plan, s.transform, mode != Mode.OVERLAY && AIBuilderConfig.get().clearBoundingBox);
+		s.state = State.BUILDING;
+		s.follow = true;
+		if (s.trace != null)
+			s.trace.buildStarted();
+		say(owner, (mode == Mode.OVERLAY ? "Repainting" : mode == Mode.REPLACE ? "Rebuilding" : "Building") + " \"" + plan.name + "\" (" + plan.sizeX() + "x"
+				+ plan.sizeY() + "x" + plan.sizeZ() + ", " + plan.blocks.size() + " blocks" + (plan.tests.isEmpty() ? "" : ", " + plan.tests.size() + " redstone tests") + ").");
+		for (String w : warnings)
+			say(owner, "Note: " + w);
 	}
 
 	/** Builds a library design exactly as stored (no model), then runs its tests if it has any. */
@@ -351,11 +401,9 @@ public final class BuilderManager {
 			return;
 		}
 		s.generation++;
-		s.rebuildPending = false;
 		s.blueprint = entry.name;
+		s.built = new Built("library", null, 0, entry.name);
 		s.originalPrompt = entry.description;
-		s.repairsLeft = 0;
-		s.conversation = new ArrayList<>();
 		s.anchorFeet = player.blockPosition();
 		s.anchorFacing = player.getDirection();
 		// no rotation given: use the design's own default (its .meta.json "rotate"), so its front faces the player
@@ -365,6 +413,10 @@ public final class BuilderManager {
 		s.job = new BuildJob(plan, s.transform, AIBuilderConfig.get().clearBoundingBox);
 		s.state = State.BUILDING;
 		s.follow = true;
+		if (s.trace != null) {
+			s.trace.planValid(plan.json);
+			s.trace.buildStarted();
+		}
 		say(player, "Building \"" + entry.name + "\" from my library (" + plan.sizeX() + "x" + plan.sizeY() + "x" + plan.sizeZ() + ", " + plan.blocks.size() + " blocks"
 				+ (plan.tests.isEmpty() ? "" : ", " + plan.tests.size() + " tests") + ").");
 		for (String w : entry.warnings)
@@ -398,148 +450,6 @@ public final class BuilderManager {
 		}
 	}
 
-	public static void requestEdit(ServerPlayer player, String instruction) {
-		JenEntity jen = findOrSummonJen(player, () -> requestEdit(player, instruction));
-		if (jen == null)
-			return;
-		Session s = session(jen);
-		if (s.state != State.IDLE) {
-			say(player, "I'm busy (" + s.state.name().toLowerCase() + "). Say \"jen stop\" first.");
-			return;
-		}
-		if (s.lastPlan == null || s.transform == null) {
-			say(player, "There is nothing to edit yet. Ask me to build something first.");
-			return;
-		}
-		if (ModelStatus.fallbackActive()) {
-			say(player, "I can't change designs without my model, and it's offline right now (" + ModelStatus.describe() + "). Ask me again once it's back.");
-			return;
-		}
-		s.generation++;
-		s.rebuildPending = true;
-		s.repairsLeft = AIBuilderConfig.get().maxRepairAttempts;
-		if (s.conversation.isEmpty()) {
-			s.conversation.add(Message.system(AIBuilderConfig.systemPrompt() + net.mcreator.aibuilder.builder.gen.GeneratedBuild.promptSection()));
-			s.conversation.add(Message.user("Build this: " + s.originalPrompt));
-			s.conversation.add(Message.assistant(s.lastPlan.json));
-		}
-		compact(s.conversation);
-		s.conversation.add(Message.user("Change the current structure: " + instruction
-				+ "\n\nKeep the same coordinate origin so unchanged parts stay in place. Return the COMPLETE updated plan JSON."));
-		say(player, "Reworking it: \"" + instruction + "\"...");
-		ask(player.level().getServer(), jen, s);
-	}
-
-	private static void ask(MinecraftServer server, JenEntity jen, Session s) {
-		s.state = State.THINKING;
-		int gen = s.generation;
-		List<Message> msgs = List.copyOf(s.conversation);
-		RunTrace trace = s.trace;
-		LlmClient.complete(msgs, LlmClient.Options.forBuilding().withTag(trace == null ? null : trace.runId)).whenComplete((call, err) -> {
-			// run any voxel-generator ops here, off the server thread; parsing below then uses the cached result
-			if (err == null && call != null && AIBuilderConfig.get().useGenerator)
-				net.mcreator.aibuilder.builder.gen.VoxelGenerator.warm(call.text());
-			server.execute(() -> {
-				if (s.generation != gen)
-					return; // cancelled meanwhile
-				ServerPlayer owner = owner(server, s);
-				if (err != null) {
-					s.state = State.IDLE;
-					Throwable cause = err.getCause() != null ? err.getCause() : err;
-					ModelStatus.reportFailure(server, cause);
-					if (trace != null)
-						trace.callFailed(cause);
-					AibuilderMod.LOGGER.warn("[AIBuilder] model request failed", cause);
-					say(owner, "I couldn't reach the model: " + LlmClient.truncate(String.valueOf(cause.getMessage()), 300)
-							+ "  (is the LM Studio server running with a model loaded? See config/aibuilder/aibuilder.json, then /aibuild reload)");
-					return;
-				}
-				ModelStatus.reportSuccess(server);
-				if (trace != null)
-					trace.call(call);
-				handleAnswer(server, jen, s, call.text());
-			});
-		});
-	}
-
-	private static void handleAnswer(MinecraftServer server, JenEntity jen, Session s, String answer) {
-		ServerPlayer owner = owner(server, s);
-		s.conversation.add(Message.assistant(answer));
-		BuildPlan plan;
-		List<String> warnings = List.of();
-		try {
-			plan = PlanParser.parse(LlmClient.extractJson(answer));
-			PlanValidator.Result v = PlanValidator.validate(plan);
-			if (!v.ok())
-				throw new PlanParser.PlanException(v.errors());
-			warnings = v.warnings();
-		} catch (PlanParser.PlanException e) {
-			if (s.trace != null)
-				s.trace.planInvalid(e.problems);
-			repairOrGiveUp(server, jen, s, "Your plan has these problems:\n- " + String.join("\n- ", e.problems)
-					+ "\nFix every problem and return the COMPLETE corrected plan JSON.", e.problems.size() + " problem(s) in the plan, e.g. " + e.problems.get(0));
-			return;
-		} catch (LlmClient.LlmException e) {
-			if (s.trace != null)
-				s.trace.planInvalid(List.of(String.valueOf(e.getMessage())));
-			repairOrGiveUp(server, jen, s, "Your answer was not a JSON object. Answer with the plan JSON only.", e.getMessage());
-			return;
-		}
-		if (s.trace != null)
-			s.trace.planValid(plan.json);
-
-		ServerLevel level = (ServerLevel) jen.level();
-		// edits and repairs keep the previous origin so the structure does not jump around
-		if (s.transform == null)
-			s.transform = PlanTransform.inFrontOf(plan, s.anchorFeet, s.anchorFacing, AIBuilderConfig.get().buildDistance);
-		if (s.rebuildPending && !s.undo.isEmpty()) {
-			// replacing the previous version of this structure: restore the ground first
-			BuildJob.restore(level, s.undo.pop());
-		}
-		s.rebuildPending = false;
-		s.lastPlan = plan;
-		s.job = new BuildJob(plan, s.transform, AIBuilderConfig.get().clearBoundingBox);
-		s.state = State.BUILDING;
-		s.follow = true;
-		say(owner, "Building \"" + plan.name + "\" (" + plan.sizeX() + "x" + plan.sizeY() + "x" + plan.sizeZ() + ", " + plan.blocks.size() + " blocks"
-				+ (plan.tests.isEmpty() ? "" : ", " + plan.tests.size() + " redstone tests") + ").");
-		for (String w : warnings)
-			say(owner, "Note: " + w);
-	}
-
-	private static void repairOrGiveUp(MinecraftServer server, JenEntity jen, Session s, String feedback, String shortReason) {
-		repairOrGiveUp(server, jen, s, feedback, shortReason, false);
-	}
-
-	private static void repairOrGiveUp(MinecraftServer server, JenEntity jen, Session s, String feedback, String shortReason, boolean afterTests) {
-		ServerPlayer owner = owner(server, s);
-		if (s.repairsLeft-- > 0) {
-			if (s.trace != null)
-				s.trace.repair(afterTests);
-			say(owner, "Fixing my design: " + LlmClient.truncate(shortReason, 160));
-			compact(s.conversation);
-			s.conversation.add(Message.user(feedback));
-			ask(server, jen, s);
-		} else {
-			// measurement: keep the full list of problems that were left when repair ran out
-			AibuilderMod.LOGGER.warn("[AIBuilder] Repair attempts used up{}. Remaining problems:\n{}", s.trace == null ? "" : " (run " + s.trace.runId + ")", feedback);
-			if (s.trace != null)
-				s.trace.gaveUp(feedback);
-			s.state = State.IDLE;
-			TalkManager.note(s.jenId, "Could not design a valid plan: " + LlmClient.truncate(shortReason, 120));
-			say(owner, "Sorry, I couldn't make a working plan: " + LlmClient.truncate(shortReason, 240));
-		}
-	}
-
-	/** Keeps the system prompt, the original request and the latest request/answer pair, so long repair chains fit small context windows. */
-	private static void compact(List<Message> c) {
-		if (c.size() <= 4)
-			return;
-		List<Message> keep = new ArrayList<>(List.of(c.get(0), c.get(1), c.get(c.size() - 2), c.get(c.size() - 1)));
-		c.clear();
-		c.addAll(keep);
-	}
-
 	// ------------------------------------------------------------------ building callbacks (from JenBuildGoal)
 
 	public static void onJobFinished(JenEntity jen, Session s) {
@@ -556,10 +466,7 @@ public final class BuilderManager {
 		ServerPlayer owner = owner(server, s);
 		if (job.plan.tests.isEmpty() || !AIBuilderConfig.get().runRedstoneTests) {
 			s.state = State.IDLE;
-			s.rebuildPending = false;
 			TalkManager.note(s.jenId, "Finished building " + job.plan.name + ".");
-			if (s.blueprint == null && !job.plan.isRedstone())
-				TrainingData.recordVerifiedBuild(s.originalPrompt, job.plan, 0);
 			say(owner, "Done! \"" + job.plan.name + "\" is finished. (/aibuild undo to remove it, \"jen, change ...\" to edit)");
 			return;
 		}
@@ -571,34 +478,21 @@ public final class BuilderManager {
 			if (s.trace != null)
 				s.trace.tests(report.passedCount(), report.results().size(),
 						report.results().stream().filter(r -> !r.passed()).map(r -> r.name() + ": " + String.join("; ", r.failures())).toList());
+			s.state = State.IDLE;
 			if (report.allPassed()) {
-				s.state = State.IDLE;
-				s.rebuildPending = false;
 				TalkManager.note(s.jenId, "Built " + job.plan.name + " and all redstone tests passed.");
-				if (s.blueprint == null)
-					TrainingData.recordVerifiedBuild(s.originalPrompt, job.plan, report.results().size());
-				else
+				if (s.blueprint != null)
 					markVerified(s.blueprint);
 				say(o, "All " + report.results().size() + " tests passed. \"" + job.plan.name + "\" works!");
 				return;
 			}
 			RedstoneTester.TestResult firstFail = report.results().stream().filter(r -> !r.passed()).findFirst().orElse(null);
 			String reason = firstFail == null ? "a test failed" : firstFail.name() + ": " + (firstFail.failures().isEmpty() ? "failed" : firstFail.failures().get(0));
-			say(o, report.passedCount() + "/" + report.results().size() + " tests passed. Failed " + LlmClient.truncate(reason, 200));
-			if (s.repairsLeft > 0) {
-				s.rebuildPending = true;
-				s.state = State.THINKING;
-				repairOrGiveUp(server, jen, s, report.forModel() + "\nFind the design error, explain the fix in \"design\" and return the COMPLETE corrected plan JSON.", reason, true);
-			} else {
-				// measurement: keep the failing tests that were left when repair ran out
-				AibuilderMod.LOGGER.warn("[AIBuilder] Repair attempts used up with failing redstone tests{}:\n{}", s.trace == null ? "" : " (run " + s.trace.runId + ")", report.forModel());
-				if (s.trace != null)
-					s.trace.gaveUp(report.forModel());
-				s.state = State.IDLE;
-				s.rebuildPending = false;
-				TalkManager.note(s.jenId, "Built " + job.plan.name + " but redstone tests still fail: " + LlmClient.truncate(reason, 120));
-				say(o, "I'm out of repair attempts. I left the build in place so you can inspect it (/aibuild undo removes it).");
-			}
+			// computed circuits have no repair loop: a failing test points at a compiler or block-behaviour bug, so keep the details
+			AibuilderMod.LOGGER.warn("[AIBuilder] Redstone tests failed for {}:\n{}\nPlan: {}", job.plan.name, report.forModel(), job.plan.design);
+			TalkManager.note(s.jenId, "Built " + job.plan.name + " but redstone tests fail: " + LlmClient.truncate(reason, 120));
+			say(o, report.passedCount() + "/" + report.results().size() + " tests passed. Failed " + LlmClient.truncate(reason, 200)
+					+ ". I left the build in place so you can inspect it (/aibuild undo removes it).");
 		});
 	}
 
@@ -615,7 +509,6 @@ public final class BuilderManager {
 		if (s.state == State.BUILDING && s.job != null)
 			s.undo.push(s.job.originals()); // so a half-built structure can still be undone
 		s.state = State.IDLE;
-		s.rebuildPending = false;
 		say(player, "Stopped.");
 	}
 
@@ -632,9 +525,9 @@ public final class BuilderManager {
 		}
 		int n = BuildJob.restore(player.level(), s.undo.pop());
 		s.lastPlan = null;
+		s.built = null;
 		s.transform = null;
 		s.job = null;
-		s.rebuildPending = false;
 		say(player, "Undone (" + n + " blocks restored).");
 	}
 

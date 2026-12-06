@@ -28,25 +28,18 @@ public class AIBuilderConfig {
 	public String apiKey = "";
 	/** Model id as the server lists it. Empty = use the first model loaded on the server (GET /models). */
 	public String model = "";
-	public double temperature = 0.2;
-	/** Max tokens per build answer. 0 = let the server decide (LM Studio: up to the loaded context length). */
-	public int maxTokens = 0;
 	public int timeoutSeconds = 300;
-	/** Sends response_format={"type":"json_object"}. LM Studio rejects this, so it is off by default; JSON is extracted from the reply either way. */
-	public boolean jsonMode = false;
-	/** Sent as "reasoning_effort" when not empty. "none" switches off hidden thinking (LM Studio, Qwen3.5): much faster and steadier answers. */
-	public String reasoningEffort = "";
 	/** Extra HTTP headers, e.g. {"HTTP-Referer": "...", "X-Title": "AIBuilder"} for OpenRouter. */
 	public Map<String, String> extraHeaders = new LinkedHashMap<>();
 
-	// ---- talking (uses the same OpenAI-compatible server as building) ----
-	/** Model for conversation. Empty = same as "model". A small fast model is fine here. */
+	// ---- talking and planning (one schema-constrained call per player message: reply, action and build spec) ----
+	/** Model for talk and planning. Empty = same as "model". */
 	public String talkModel = "";
 	public double talkTemperature = 0.7;
 	public int talkMaxTokens = 400;
 	/**
-	 * (post-study) "reasoning_effort" for chat replies only; "default" = use reasoningEffort. "none" keeps replies to about 2 s
-	 * with Qwen3.5-9B (with thinking on they took a median 37 s and often ran past talkMaxTokens; misc/eval/results/summary.csv).
+	 * "reasoning_effort" sent with every call ("" or "default" = not sent). "none" keeps replies to about 2 s with Qwen3.5-9B
+	 * (with thinking on they took a median 37 s and often ran past talkMaxTokens; misc/eval/results/summary.csv).
 	 */
 	public String talkReasoningEffort = "none";
 	/** How many previous messages (player + Jen) are sent along as memory. */
@@ -55,40 +48,24 @@ public class AIBuilderConfig {
 	public int talkHearingRadius = 32;
 	/** Research switch S4: send the [Game state] note (time, weather, biome, Jen's activity, nearby mobs, recent events) with each chat message. */
 	public boolean talkGameState = true;
-	/** Research switch S5: constrain chat replies with a JSON schema (LM Studio response_format json_schema) instead of prompt instructions only. */
-	public boolean talkSchemaOutput = false;
-	/** Roadmap Phase D (post-study): talk replies with action "build" also carry a "spec" object (kind, footprint, floors, roof, style, features, modules). */
-	public boolean talkSpec = true;
 
 	// ---- measurement ----
 	/** Random seed sent with every model request (-1 = don't send one). The benchmark harness sets it per run. */
 	public long seed = -1;
 
-	// ---- design loop ----
-	/** How many times the model may repair a plan that fails validation or in-world redstone tests. */
-	public int maxRepairAttempts = 2;
+	// ---- plan limits (generated, composed and library plans) ----
 	/** Hard cap on blocks in a single plan (after expanding fills). */
 	public int maxBlocks = 30000;
 	/** Largest allowed size along any axis. */
 	public int maxSize = 96;
 
 	// ---- voxel generator (roadmap Phase C, post-study; model files in config/aibuilder/generator/) ----
-	/** Use the voxel generator when it is installed: the "generate" plan op, and talk builds with a spec go straight to it (no plan model call). */
-	public boolean useGenerator = true;
 	/** MaskGIT decoding steps (0 = the value in generator.json). */
 	public int generatorSteps = 0;
 	/** Classifier-free guidance strength (0 = off). */
 	public double generatorGuidance = 2.0;
 	/** Sampling temperature for the generator's code choices. */
 	public double generatorTemperature = 1.0;
-
-	// ---- blueprint library ----
-	/** How many relevant library designs are shown to the model in full with each build request (0 = don't use the library). */
-	public int libraryExamples = 2;
-	/** Library designs bigger than this are only listed by name, not shown in full (keeps prompts small). */
-	public int libraryExampleMaxBlocks = 600;
-	/** Append every build that finished successfully (all tests passed) to config/aibuilder/training/verified_builds.jsonl. */
-	public boolean recordTrainingData = true;
 
 	// ---- building ----
 	/** Blocks Jen places per action. */
@@ -176,13 +153,30 @@ public class AIBuilderConfig {
 		AIBuilderConfig cfg = new AIBuilderConfig();
 		try {
 			Files.createDirectories(dir());
+			com.google.gson.JsonObject onDisk = null;
 			if (Files.exists(file)) {
-				AIBuilderConfig loaded = GSON.fromJson(Files.readString(file, StandardCharsets.UTF_8), AIBuilderConfig.class);
+				String text = Files.readString(file, StandardCharsets.UTF_8);
+				AIBuilderConfig loaded = GSON.fromJson(text, AIBuilderConfig.class);
 				if (loaded != null)
 					cfg = loaded;
+				com.google.gson.JsonElement e = com.google.gson.JsonParser.parseString(text);
+				onDisk = e.isJsonObject() ? e.getAsJsonObject() : null;
 			}
-			// write back so new options appear in the file
-			Files.writeString(file, GSON.toJson(cfg), StandardCharsets.UTF_8);
+			// write back only to ADD options the file does not have yet. Keys the file already has, including keys this
+			// version no longer knows (removed options), are left exactly as they are; the file is untouched when nothing is new.
+			com.google.gson.JsonObject defaults = GSON.toJsonTree(cfg).getAsJsonObject();
+			if (onDisk == null)
+				Files.writeString(file, GSON.toJson(defaults), StandardCharsets.UTF_8);
+			else {
+				boolean added = false;
+				for (var entry : defaults.entrySet())
+					if (!onDisk.has(entry.getKey())) {
+						onDisk.add(entry.getKey(), entry.getValue());
+						added = true;
+					}
+				if (added)
+					Files.writeString(file, GSON.toJson(onDisk), StandardCharsets.UTF_8);
+			}
 		} catch (Exception e) {
 			AibuilderMod.LOGGER.error("[AIBuilder] Could not read {}, using defaults", file, e);
 		}
@@ -205,18 +199,6 @@ public class AIBuilderConfig {
 		}
 	}
 
-	/** System prompt: config/aibuilder/system_prompt.md (created from the built-in default on first run). */
-	public static String systemPrompt() {
-		Path file = dir().resolve("system_prompt.md");
-		try {
-			if (!Files.exists(file)) {
-				Files.createDirectories(dir());
-				Files.writeString(file, SystemPrompt.DEFAULT, StandardCharsets.UTF_8);
-			}
-			return Files.readString(file, StandardCharsets.UTF_8);
-		} catch (IOException e) {
-			AibuilderMod.LOGGER.error("[AIBuilder] Could not read system prompt, using built-in default", e);
-			return SystemPrompt.DEFAULT;
-		}
-	}
+	// config/aibuilder/system_prompt.md (the old block-writing prompt) is no longer read since builds stopped going through a
+	// plan-writing model (6 Dec 2026). The file is left in place for later use (survival tasks).
 }

@@ -165,7 +165,7 @@ public final class PlanParser {
 			case "module" -> placeModule(op);
 			case "generate" -> placeGenerated(op);
 			default -> throw new IllegalArgumentException("unknown op \"" + type + "\" (use fill, hollow, walls, set, blocks, layers, module"
-					+ (net.mcreator.aibuilder.builder.gen.VoxelGenerator.available() && AIBuilderConfig.get().useGenerator ? ", generate)" : ")"));
+					+ (net.mcreator.aibuilder.builder.gen.VoxelGenerator.available() ? ", generate)" : ")"));
 		}
 	}
 
@@ -213,11 +213,9 @@ public final class PlanParser {
 	 * - asks the voxel generator for a build and places it with its minimum corner at origin (door side facing south).
 	 */
 	private void placeGenerated(JsonObject op) {
-		if (!AIBuilderConfig.get().useGenerator)
-			throw new IllegalArgumentException("the voxel generator is switched off (useGenerator); build it with the other ops");
 		net.mcreator.aibuilder.builder.gen.VoxelGenerator gen = net.mcreator.aibuilder.builder.gen.VoxelGenerator.get();
 		if (gen == null)
-			throw new IllegalArgumentException(net.mcreator.aibuilder.builder.gen.VoxelGenerator.loadError() + "; build it with the other ops");
+			throw new IllegalArgumentException(net.mcreator.aibuilder.builder.gen.VoxelGenerator.loadError());
 		net.mcreator.aibuilder.builder.gen.VoxelGenerator.Request req = net.mcreator.aibuilder.builder.gen.VoxelGenerator.request(op);
 		Map<String, String> style = new HashMap<>();
 		if (op.has("style") && op.get("style").isJsonObject())

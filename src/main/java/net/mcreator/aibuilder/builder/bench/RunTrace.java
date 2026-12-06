@@ -1,5 +1,7 @@
 package net.mcreator.aibuilder.builder.bench;
 
+import com.google.gson.JsonObject;
+
 import net.mcreator.aibuilder.builder.llm.LlmClient;
 
 import org.jspecify.annotations.Nullable;
@@ -14,30 +16,40 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Measurement record of one benchmark build run, filled in by BuilderManager as the run goes
- * (one trace per run, attached to Jen's session). Holds the Table V fields of the proposal.
- * Only observes: nothing in here changes what Jen does.
+ * Measurement record of one benchmark run (bench v2, the planner pipeline), filled in by TalkManager, BuildRouter and
+ * BuilderManager as the run goes (one trace per run, attached to Jen's session). Only observes: nothing in here changes
+ * what Jen does.
  */
 public final class RunTrace {
 	public final String runId;
 	public final long startNanos = System.nanoTime();
 
-	/** Validity of every plan the model returned, in order (first = first pass). */
-	public final List<Boolean> planAttempts = new ArrayList<>();
-	/** Error category -> count, over all plan attempts and test reports. */
+	/** Error category -> count. */
 	public final Map<String, Integer> errorTypes = new LinkedHashMap<>();
-	/** Repair requests sent because validation failed. */
-	public int repairRounds;
-	/** Repair requests sent because in-world redstone tests failed. */
-	public int testRepairRounds;
 
 	public int calls;
 	public long latencyMs;
+	/** Latency of the planner call (the first talk call of the run); -1 if there was none. */
+	public long plannerLatencyMs = -1;
 	/** Sums of reported tokens; -1 once any call did not report usage. */
 	public long tokensIn, tokensOut;
 	public final List<String> modelsReported = new ArrayList<>();
 	public final List<String> logFiles = new ArrayList<>();
 	private LlmClient.@Nullable Completion lastCall;
+
+	/** The planner's answer: valid JSON of the reply schema, its action, and its spec (null if none). */
+	public @Nullable Boolean plannerValid;
+	public @Nullable String actionPred;
+	public @Nullable String specJson;
+	/** Where the request went: library, redstone, generator, unsupported, no_generator, no_spec, no_build, ... */
+	public @Nullable String route;
+	/** Time the generator or compiler took to make the plan, ms; -1 if not run. */
+	public long generateMs = -1;
+	/** Validity of the computed plan (null when no plan was made) and its problems. */
+	public @Nullable Boolean planValid;
+	public @Nullable String problems;
+	/** Seconds from the start of the run until Jen started placing blocks; -1 if she never did. */
+	public double timeToBuildS = -1;
 
 	public boolean buildCompleted;
 	public int blocksPlaced = -1;
@@ -49,9 +61,7 @@ public final class RunTrace {
 	/** Infrastructure failures (server down, connection lost) are flagged and the run is repeated once. */
 	public boolean infrastructureFailure;
 	public @Nullable String failureDetail;
-	/** Problems still left when the repair attempts ran out. */
-	public @Nullable String remainingErrors;
-	/** JSON of the last plan that passed validation (and was built). */
+	/** JSON of the plan that was built. */
 	public @Nullable String finalPlanJson;
 
 	public RunTrace(String runId) {
@@ -106,30 +116,41 @@ public final class RunTrace {
 				|| m.contains("exceeds the context") || m.contains("context window") && m.contains("exceed");
 	}
 
+	/** The planner (talk) call answered. */
+	public void planner(boolean formatValid, String action, @Nullable JsonObject spec) {
+		if (plannerValid == null) {
+			plannerValid = formatValid;
+			actionPred = action;
+			specJson = spec == null ? null : spec.toString();
+			if (lastCall != null)
+				plannerLatencyMs = lastCall.latencyMs();
+		}
+		if (!formatValid)
+			countError("format_invalid");
+	}
+
+	public void route(String r) {
+		route = r;
+	}
+
+	public void generated(long ms) {
+		generateMs = ms;
+	}
+
 	public void planValid(String json) {
-		planAttempts.add(true);
+		planValid = true;
 		finalPlanJson = json;
 	}
 
 	public void planInvalid(List<String> problems) {
-		planAttempts.add(false);
-		boolean truncated = lastCall != null && lastCall.truncated();
-		for (String p : problems) {
-			if (p.contains("(see the error above)"))
-				continue; // repeats a block error that is already in the list
-			countError(classify(p, truncated));
-		}
+		planValid = false;
+		this.problems = String.join(" | ", problems);
+		for (String p : problems)
+			countError(classify(p));
 	}
 
-	public void repair(boolean afterTests) {
-		if (afterTests)
-			testRepairRounds++;
-		else
-			repairRounds++;
-	}
-
-	public void gaveUp(String remaining) {
-		remainingErrors = remaining;
+	public void buildStarted() {
+		timeToBuildS = wallSeconds();
 	}
 
 	public void buildFinished(int placed) {
@@ -151,14 +172,6 @@ public final class RunTrace {
 
 	// ------------------------------------------------------------------ derived values
 
-	public @Nullable Boolean firstPassValid() {
-		return planAttempts.isEmpty() ? null : planAttempts.get(0);
-	}
-
-	public @Nullable Boolean finalValid() {
-		return planAttempts.isEmpty() ? null : planAttempts.get(planAttempts.size() - 1);
-	}
-
 	public String errorTypesString() {
 		StringBuilder sb = new StringBuilder();
 		errorTypes.forEach((k, v) -> sb.append(sb.isEmpty() ? "" : ";").append(k).append(':').append(v));
@@ -170,14 +183,11 @@ public final class RunTrace {
 	}
 
 	/**
-	 * Maps one validation problem to an error category for the error taxonomy (proposal 3.4.2).
-	 * Categories: truncated_json, malformed_json, unknown_block, invalid_state, palette_error, missing_support,
-	 * size_limit, op_error, test_spec_error, other.
+	 * Maps one validation problem of a computed plan to an error category.
+	 * Categories: unknown_block, invalid_state, palette_error, missing_support, size_limit, op_error, test_spec_error, other.
 	 */
-	public static String classify(String problem, boolean truncated) {
+	public static String classify(String problem) {
 		String p = problem.toLowerCase(Locale.ROOT);
-		if (p.contains("not valid json") || p.contains("did not return a json") || p.contains("was not a json"))
-			return truncated ? "truncated_json" : "malformed_json";
 		if (p.contains("unknown block") || p.contains("unknown block type"))
 			return "unknown_block";
 		if (p.contains("property") || p.contains("does not accept") || p.contains("unknown value") || p.contains("expected value"))

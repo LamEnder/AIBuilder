@@ -10,27 +10,15 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.*;
 
-/** Builds plan JSON with one "generate" op, from a talk spec or from a prompt and size (used by talk builds and /aibuild generate). */
+/** Builds plan JSON with one "generate" op, from a planner spec or from a prompt and size (used by BuildRouter, offline builds and /aibuild generate). */
 public final class GeneratedBuild {
 	/** Spec features -> the feature words the voxel export puts in the conditioning (see text_tokens in misc/train/voxel/data.py). */
 	private static final Map<String, String> FEATURE_WORDS = Map.of("bed", "feature_beds", "door", "feature_doors", "storage", "feature_containers",
 			"crafting", "feature_workstations", "furnace", "feature_workstations", "lights", "feature_lights");
-	/** Kinds the generator is not meant for: redstone goes to library modules (roadmap Phase E). */
-	private static final Set<String> NOT_GENERATED = Set.of("redstone", "farm", "statue");
-
 	private GeneratedBuild() {
 	}
 
-	/** True if this spec should go to the generator instead of the plan model. */
-	public static boolean suits(@Nullable JsonObject spec) {
-		if (spec == null || !AIBuilderConfig.get().useGenerator || !VoxelGenerator.available())
-			return false;
-		if (NOT_GENERATED.contains(str(spec, "kind")))
-			return false;
-		return !spec.has("modules") || !spec.get("modules").isJsonArray() || spec.getAsJsonArray("modules").isEmpty();
-	}
-
-	/** Words that mean the request needs redstone or a library module, so it goes to the plan model instead. */
+	/** Words that mean the request needs redstone or something else the generator can't make (offline builds only). */
 	private static final java.util.regex.Pattern REDSTONE_WORDS = java.util.regex.Pattern.compile(
 			"\\b(redstone|piston|pistons|lever|button|repeater|comparator|observer|hopper|dispenser|dropper|circuit|contraption|clock|"
 					+ "flip ?flop|t ?flip|latch|logic gate|and gate|or gate|xor|tnt|rail|minecart|automatic|auto|farm|elevator|trap|sorter|statue)\\b");
@@ -39,9 +27,9 @@ public final class GeneratedBuild {
 
 	private static final java.util.regex.Pattern FLOORS = java.util.regex.Pattern.compile("\\b(one|two|three|four|single|double|[1-4])[ -]?(story|storey|stories|floors?|level)\\b");
 
-	/** For a build reply without a spec: true if the generator is installed and the text names no redstone. */
+	/** For an offline build (no planner): true if the generator is installed and the text names no redstone. */
 	public static boolean suitsText(String text) {
-		if (!AIBuilderConfig.get().useGenerator || !VoxelGenerator.available())
+		if (!VoxelGenerator.available())
 			return false;
 		return !REDSTONE_WORDS.matcher(text.toLowerCase(Locale.ROOT)).find();
 	}
@@ -154,20 +142,6 @@ public final class GeneratedBuild {
 	public static long newSeed() {
 		long s = AIBuilderConfig.get().seed;
 		return s >= 0 ? s : new Random().nextInt(1_000_000);
-	}
-
-	/** Added to the plan model's system prompt when the generator is installed. */
-	public static String promptSection() {
-		if (!AIBuilderConfig.get().useGenerator || !VoxelGenerator.available())
-			return "";
-		return """
-
-
-				## Voxel generator op
-				For an ordinary building without redstone (house, cabin, tower, shop...) you may let the voxel generator design it:
-				{"op":"generate","prompt":"cozy spruce cabin with a porch","size":[x,y,z],"origin":[0,0,0],"style":{"wall":"spruce_planks","roof":"dark_oak_planks","floor":"oak_planks","frame":"spruce_log","glass":"glass","accent":"cobblestone"},"seed":1}
-				size is at most 32 per axis. style picks the materials (missing roles get defaults). The result faces south and starts at origin.
-				You can add other ops after it (they overwrite blocks), for example a redstone module next to the building. Keep "seed" when you edit the plan so the building stays the same.""";
 	}
 
 	private static String str(JsonObject o, String k) {

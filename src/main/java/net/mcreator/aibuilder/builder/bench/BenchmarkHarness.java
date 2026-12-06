@@ -31,10 +31,11 @@ import java.util.UUID;
 import java.util.function.Consumer;
 
 /**
- * Benchmark harness (proposal 3.2.4): runs one condition of one experiment unattended.
+ * Benchmark harness (bench v2): runs one condition of one experiment unattended.
  * For every task x repeat, in a fixed random order: put the player at the fixed start position, set the
  * condition's switches and the run's seed (in memory only, aibuilder.json is never written), send the request
- * to Jen, wait until she is idle again, write the run record (Table V), save the final plan, and undo the build.
+ * to Jen (one planner call, then library / compiler / generator), wait until she is idle again, write the run
+ * record, save the computed plan, and undo the build.
  * Utterance experiments send each utterance straight to the talk manager without acting on it.
  * Runs that hit an infrastructure failure are flagged and repeated once.
  */
@@ -53,39 +54,27 @@ public final class BenchmarkHarness {
 	public record Experiment(String name, Kind kind, Set<String> tiers, Map<String, Consumer<AIBuilderConfig>> conditions) {
 	}
 
-	/** Conditions of proposal Table IV, as in .claude/skills/run-benchmark. S1 maxRepairAttempts, S2 runRedstoneTests, S3 libraryExamples, S4 talkGameState, S5 talkSchemaOutput. */
+	/**
+	 * Bench v2 (the planner pipeline, 6 Dec 2026). S2 runRedstoneTests, S4 talkGameState. The study's experiments
+	 * (exp1-exp3b with S1, S3 and S5) need the old pipeline and are kept on the tag study-v1.
+	 */
 	public static final Map<String, Experiment> EXPERIMENTS = new LinkedHashMap<>();
 
 	static {
-		Map<String, Consumer<AIBuilderConfig>> e1 = new LinkedHashMap<>();
-		e1.put("full", c -> builds(c, 2, true, 2));
-		e1.put("no-repair", c -> builds(c, 0, true, 2));
-		EXPERIMENTS.put("exp1", new Experiment("exp1", Kind.BUILD, Set.of("simple", "compound"), e1));
-		Map<String, Consumer<AIBuilderConfig>> e2 = new LinkedHashMap<>();
-		e2.put("full", c -> builds(c, 2, true, 2));
-		e2.put("no-test", c -> builds(c, 2, false, 2));
-		e2.put("no-library", c -> builds(c, 2, true, 0));
-		e2.put("bare", c -> builds(c, 0, false, 0));
-		EXPERIMENTS.put("exp2", new Experiment("exp2", Kind.BUILD, Set.of("redstone"), e2));
-		Map<String, Consumer<AIBuilderConfig>> e3a = new LinkedHashMap<>();
-		e3a.put("context-on", c -> talk(c, true, false));
-		e3a.put("context-off", c -> talk(c, false, false));
-		EXPERIMENTS.put("exp3a", new Experiment("exp3a", Kind.TALK, Set.of(), e3a));
-		Map<String, Consumer<AIBuilderConfig>> e3b = new LinkedHashMap<>();
-		e3b.put("schema", c -> talk(c, true, true));
-		e3b.put("prompt-only", c -> talk(c, true, false));
-		EXPERIMENTS.put("exp3b", new Experiment("exp3b", Kind.TALK, Set.of(), e3b));
+		Map<String, Consumer<AIBuilderConfig>> b = new LinkedHashMap<>();
+		b.put("full", c -> switches(c, true, true));
+		b.put("no-test", c -> switches(c, false, true));
+		b.put("no-context", c -> switches(c, true, false));
+		EXPERIMENTS.put("v2-build", new Experiment("v2-build", Kind.BUILD, Set.of("simple", "compound", "redstone"), b));
+		Map<String, Consumer<AIBuilderConfig>> t = new LinkedHashMap<>();
+		t.put("context-on", c -> switches(c, true, true));
+		t.put("context-off", c -> switches(c, true, false));
+		EXPERIMENTS.put("v2-talk", new Experiment("v2-talk", Kind.TALK, Set.of(), t));
 	}
 
-	private static void builds(AIBuilderConfig c, int s1, boolean s2, int s3) {
-		c.maxRepairAttempts = s1;
+	private static void switches(AIBuilderConfig c, boolean s2, boolean s4) {
 		c.runRedstoneTests = s2;
-		c.libraryExamples = s3;
-	}
-
-	private static void talk(AIBuilderConfig c, boolean s4, boolean s5) {
 		c.talkGameState = s4;
-		c.talkSchemaOutput = s5;
 	}
 
 	private record Planned(BenchData.Item item, int repeat, int order, @Nullable String retryOf) {
@@ -138,7 +127,7 @@ public final class BenchmarkHarness {
 			List<BenchData.Item> u = BenchData.utterances();
 			Map<String, Integer> byLabel = new LinkedHashMap<>();
 			u.forEach(i -> byLabel.merge(i.label(), 1, Integer::sum));
-			say.accept("utterances.csv: " + u.size() + " utterances, " + u.stream().filter(BenchData.Item::inExp3b).count() + " marked exp3b " + byLabel + " (planned: 80, 40 for 3b)");
+			say.accept("utterances.csv: " + u.size() + " utterances " + byLabel);
 		} catch (Exception e) {
 			say.accept("utterances.csv: " + e.getMessage());
 		}
@@ -185,13 +174,13 @@ public final class BenchmarkHarness {
 		List<BenchData.Item> items;
 		try {
 			items = exp.kind() == Kind.BUILD ? BenchData.tasks().stream().filter(i -> exp.tiers().contains(i.tier())).toList()
-					: BenchData.utterances().stream().filter(i -> !exp.name().equals("exp3b") || i.inExp3b()).toList();
+					: BenchData.utterances();
 		} catch (IOException e) {
 			say.accept(e.getMessage());
 			return;
 		}
 		if (items.isEmpty()) {
-			say.accept("No " + (exp.kind() == Kind.BUILD ? "tasks with tier " + exp.tiers() : "utterances" + (exp.name().equals("exp3b") ? " marked exp3b" : "")) + " found.");
+			say.accept("No " + (exp.kind() == Kind.BUILD ? "tasks with tier " + exp.tiers() : "utterances") + " found.");
 			return;
 		}
 		BenchData.Start s = BenchData.start();
@@ -236,8 +225,7 @@ public final class BenchmarkHarness {
 		}
 		active = a;
 		say.accept("Benchmark " + exp.name() + " / " + a.condition + " / model " + a.model + ": " + a.total + " runs" + (plan.size() > a.total ? " (" + (plan.size() - a.total)
-				+ " already recorded, resuming)" : "") + ". Switches S1=" + a.base.maxRepairAttempts + " S2=" + a.base.runRedstoneTests + " S3=" + a.base.libraryExamples + " S4="
-				+ a.base.talkGameState + " S5=" + a.base.talkSchemaOutput + ". Records: " + BenchData.csvFile(exp.name()));
+				+ " already recorded, resuming)" : "") + ". Switches S2=" + a.base.runRedstoneTests + " S4=" + a.base.talkGameState + ". Records: " + BenchData.csvFile(exp.name()));
 		MinecraftServer server = player.level().getServer();
 		AibuilderMod.queueServerWork(1, () -> next(server));
 	}
@@ -339,19 +327,24 @@ public final class BenchmarkHarness {
 				}
 			}
 			Map<String, Object> r = common(a, p, cfg, trace, startedAt);
-			r.put("first_pass_valid", BenchData.b(trace.firstPassValid()));
-			r.put("final_valid", BenchData.b(trace.finalValid()));
-			r.put("repair_rounds", trace.repairRounds);
-			r.put("test_repair_rounds", trace.testRepairRounds);
+			r.put("planner_valid", BenchData.b(trace.plannerValid));
+			r.put("action_pred", trace.actionPred);
+			r.put("action_true", "build");
+			r.put("spec_present", trace.plannerValid == null ? null : trace.specJson != null ? 1 : 0);
+			r.put("spec_json", trace.specJson);
+			r.put("route", trace.route);
+			r.put("plan_valid", BenchData.b(trace.planValid));
+			r.put("problems", trace.problems);
 			r.put("error_types", trace.errorTypesString());
 			r.put("build_completed", trace.buildCompleted ? 1 : 0);
 			r.put("blocks_placed", trace.blocksPlaced < 0 ? null : trace.blocksPlaced);
-			if (p.item().tier().equals("redstone")) {
+			if (trace.selfTestsTotal >= 0) {
 				r.put("self_tests_passed", BenchData.b(trace.selfTestsPassed));
-				r.put("self_tests_passed_count", trace.selfTestsPassedCount < 0 ? null : trace.selfTestsPassedCount);
-				r.put("self_tests_total", trace.selfTestsTotal < 0 ? null : trace.selfTestsTotal);
+				r.put("self_tests_passed_count", trace.selfTestsPassedCount);
+				r.put("self_tests_total", trace.selfTestsTotal);
 			}
-			r.put("remaining_errors", trace.remainingErrors);
+			r.put("generate_s", trace.generateMs < 0 ? null : String.format(Locale.ROOT, "%.3f", trace.generateMs / 1000.0));
+			r.put("time_to_build_s", trace.timeToBuildS < 0 ? null : String.format(Locale.ROOT, "%.1f", trace.timeToBuildS));
 			r.put("plan_file", planFile);
 			record(server, a, p, trace, r);
 			// remove only what this run built
@@ -380,11 +373,11 @@ public final class BenchmarkHarness {
 			if (err != null) {
 				trace.callFailed(err.getCause() != null ? err.getCause() : err);
 				// no reply: recorded as a failure of the run; the fallback action is none
-				r.put("format_valid", 0);
+				r.put("planner_valid", 0);
 				r.put("action_pred", "none");
 			} else {
 				trace.call(ev.call());
-				r.put("format_valid", ev.formatValid() ? 1 : 0);
+				r.put("planner_valid", ev.formatValid() ? 1 : 0);
 				r.put("action_pred", ev.actionPred());
 				r.put("action_lenient", ev.actionLenient());
 				if (!ev.formatValid())
@@ -412,6 +405,8 @@ public final class BenchmarkHarness {
 		r.put("repeat", p.repeat());
 		r.put("seed", cfg.seed);
 		r.put("order_index", p.order());
+		r.put("planner_latency_s", t.plannerLatencyMs >= 0 ? String.format(Locale.ROOT, "%.3f", t.plannerLatencyMs / 1000.0)
+				: a.exp.kind() == Kind.TALK && t.calls > 0 ? String.format(Locale.ROOT, "%.3f", t.latencyMs / 1000.0) : null);
 		r.put("latency_s", t.calls == 0 ? null : String.format(Locale.ROOT, "%.3f", t.latencyMs / 1000.0));
 		r.put("tokens_in", t.calls == 0 || t.tokensIn < 0 ? null : t.tokensIn);
 		r.put("tokens_out", t.calls == 0 || t.tokensOut < 0 ? null : t.tokensOut);

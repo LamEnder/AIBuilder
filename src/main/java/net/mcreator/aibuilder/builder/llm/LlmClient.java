@@ -47,24 +47,24 @@ public final class LlmClient {
 	}
 
 	/**
-	 * Per-request settings; {@link #forBuilding()} and {@link #forTalking()} read them from the config.
-	 * {@code jsonSchema}: if set, sent as response_format json_schema (research switch S5).
-	 * {@code kind}: "build" or "talk", for the call log. {@code tag}: optional run id, added to the log file names.
+	 * Per-request settings. Every call goes to the one planner/talk model (talkModel, else model) with the talk settings.
+	 * {@code jsonSchema}: if set, sent as response_format json_schema. {@code kind}: "talk" (the planner turn), "spec_edit",
+	 * "compact"... for the call log. {@code tag}: optional run id, added to the log file names.
 	 */
-	public record Options(String model, double temperature, int maxTokens, boolean jsonMode, @Nullable JsonObject jsonSchema, String kind, @Nullable String tag) {
-		public static Options forBuilding() {
-			AIBuilderConfig c = AIBuilderConfig.get();
-			return new Options(c.model, c.temperature, c.maxTokens, c.jsonMode, null, "build", null);
+	public record Options(String model, double temperature, int maxTokens, @Nullable JsonObject jsonSchema, String kind, @Nullable String tag) {
+		/** The planner/talk turn: always schema-constrained (reply, action, prompt, spec). */
+		public static Options forTalking() {
+			return of("talk", net.mcreator.aibuilder.builder.talk.TalkManager.replySchema());
 		}
 
-		public static Options forTalking() {
+		/** Another call to the same model, e.g. kind "spec_edit" with the spec-edit schema. */
+		public static Options of(String kind, @Nullable JsonObject schema) {
 			AIBuilderConfig c = AIBuilderConfig.get();
-			return new Options(c.talkModel == null || c.talkModel.isBlank() ? c.model : c.talkModel, c.talkTemperature, c.talkMaxTokens, false,
-					c.talkSchemaOutput ? net.mcreator.aibuilder.builder.talk.TalkManager.replySchema() : null, "talk", null);
+			return new Options(c.talkModel == null || c.talkModel.isBlank() ? c.model : c.talkModel, c.talkTemperature, c.talkMaxTokens, schema, kind, null);
 		}
 
 		public Options withTag(@Nullable String t) {
-			return new Options(model, temperature, maxTokens, jsonMode, jsonSchema, kind, t);
+			return new Options(model, temperature, maxTokens, jsonSchema, kind, t);
 		}
 	}
 
@@ -77,10 +77,6 @@ public final class LlmClient {
 		public boolean truncated() {
 			return "length".equals(finishReason);
 		}
-	}
-
-	public static CompletableFuture<String> chat(List<Message> messages) {
-		return chat(messages, Options.forBuilding());
 	}
 
 	public static CompletableFuture<String> chat(List<Message> messages, Options opt) {
@@ -144,11 +140,8 @@ public final class LlmClient {
 		body.addProperty("stream", false);
 		if (seed >= 0)
 			body.addProperty("seed", seed);
-		String effort = cfg.reasoningEffort;
-		if ("talk".equals(opt.kind()) && cfg.talkReasoningEffort != null && !cfg.talkReasoningEffort.isBlank()
-				&& !cfg.talkReasoningEffort.trim().equalsIgnoreCase("default"))
-			effort = cfg.talkReasoningEffort;
-		if (effort != null && !effort.isBlank())
+		String effort = cfg.talkReasoningEffort; // "" or "default": not sent, the server decides
+		if (effort != null && !effort.isBlank() && !effort.trim().equalsIgnoreCase("default"))
 			body.addProperty("reasoning_effort", effort.trim());
 		if (opt.jsonSchema() != null) {
 			JsonObject schema = new JsonObject();
@@ -158,10 +151,6 @@ public final class LlmClient {
 			JsonObject fmt = new JsonObject();
 			fmt.addProperty("type", "json_schema");
 			fmt.add("json_schema", schema);
-			body.add("response_format", fmt);
-		} else if (opt.jsonMode()) {
-			JsonObject fmt = new JsonObject();
-			fmt.addProperty("type", "json_object");
 			body.add("response_format", fmt);
 		}
 		JsonArray msgs = new JsonArray();

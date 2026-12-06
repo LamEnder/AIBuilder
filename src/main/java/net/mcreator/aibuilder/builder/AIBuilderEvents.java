@@ -167,7 +167,7 @@ public final class AIBuilderEvents {
 		} else if (lower.matches("^(change|edit|modify|make it|add|remove|replace|move)\\b.*")) {
 			BuilderManager.requestEdit(player, text);
 		} else if (lower.matches("^(please\\s+)?(build|make|create|construct)\\b.*")) {
-			BuilderManager.requestBuild(player, text.replaceFirst("(?i)^(please\\s+)?(build|make|create|construct)\\s+(me\\s+)?", ""));
+			BuilderManager.requestBuild(player, text); // the planner gets the player's own words
 		} else {
 			// anything else is conversation
 			TalkManager.talk(player, text);
@@ -182,8 +182,7 @@ public final class AIBuilderEvents {
 	@SubscribeEvent
 	public static void onServerStarted(ServerStartedEvent event) {
 		AIBuilderConfig.reload();
-		AIBuilderConfig.systemPrompt(); // writes the default prompt files on first run
-		AIBuilderConfig.talkPrompt();
+		AIBuilderConfig.talkPrompt(); // writes the default talk prompt on first run
 		net.mcreator.aibuilder.builder.library.BlueprintLibrary.reload();
 		net.mcreator.aibuilder.builder.llm.ModelStatus.check(event.getServer());
 	}

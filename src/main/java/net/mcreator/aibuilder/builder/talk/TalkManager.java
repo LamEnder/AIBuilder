@@ -66,7 +66,17 @@ public final class TalkManager {
 	}
 
 	public static void talk(ServerPlayer player, String message) {
-		JenEntity jen = BuilderManager.findOrSummonJen(player, () -> talk(player, message));
+		talk(player, message, false);
+	}
+
+	/**
+	 * One planner/talk turn: one schema-constrained call returns Jen's reply, an action and (for builds) a spec, which
+	 * {@link BuildRouter} turns into a build. {@code buildIntent}: the player used a build command (/aibuild &lt;text&gt;,
+	 * "jen, build ..."), so the model is told to answer with action "build". During a benchmark run (the session has a
+	 * trace) the turn is isolated: no chat history, no pending events, nothing remembered.
+	 */
+	public static void talk(ServerPlayer player, String message, boolean buildIntent) {
+		JenEntity jen = BuilderManager.findOrSummonJen(player, () -> talk(player, message, buildIntent));
 		if (jen == null)
 			return;
 		UUID jenId = jen.getUUID();
@@ -81,19 +91,25 @@ public final class TalkManager {
 			return;
 		}
 		AIBuilderConfig cfg = AIBuilderConfig.get();
-		Deque<Message> history = HISTORY.computeIfAbsent(jenId, k -> new ArrayDeque<>());
-		Message userTurn = Message.user(userMessage(player, jen, message));
+		net.mcreator.aibuilder.builder.bench.RunTrace trace = BuilderManager.session(jen).trace();
+		boolean isolated = trace != null;
+		if (isolated)
+			FEEDBACK.remove(jenId); // events of earlier benchmark runs must not leak into this one
+		Deque<Message> history = isolated ? new ArrayDeque<>() : HISTORY.computeIfAbsent(jenId, k -> new ArrayDeque<>());
+		String said = buildIntent ? message + "\n(" + player.getName().getString() + " used the build command: answer with action \"build\" and a spec.)" : message;
 		List<Message> msgs = new ArrayList<>();
 		msgs.add(Message.system(systemPrompt()));
 		msgs.addAll(history);
-		msgs.add(userTurn);
+		msgs.add(Message.user(userMessage(player, jen, said)));
 
 		MinecraftServer server = player.level().getServer();
-		LlmClient.chat(msgs, LlmClient.Options.forTalking()).whenComplete((answer, err) -> server.execute(() -> {
+		LlmClient.complete(msgs, LlmClient.Options.forTalking().withTag(trace == null ? null : trace.runId)).whenComplete((call, err) -> server.execute(() -> {
 			IN_FLIGHT.remove(jenId);
 			if (err != null) {
 				Throwable cause = err.getCause() != null ? err.getCause() : err;
 				net.mcreator.aibuilder.builder.llm.ModelStatus.reportFailure(server, cause);
+				if (trace != null)
+					trace.callFailed(cause);
 				String why = String.valueOf(cause.getMessage());
 				AibuilderMod.LOGGER.warn("[AIBuilder] talk request to {} failed: {}", cfg.baseUrl, why);
 				player.sendSystemMessage(Component.literal("[AIBuilder] Jen can't talk right now (" + LlmClient.truncate(why, 160)
@@ -101,19 +117,27 @@ public final class TalkManager {
 				return;
 			}
 			net.mcreator.aibuilder.builder.llm.ModelStatus.reportSuccess(server);
-			Reply reply = parseReply(answer);
-			// remember the turn (only the player's words, not the bulky game state)
-			history.addLast(Message.user(message));
-			JsonObject said = new JsonObject();
-			said.addProperty("reply", reply.text());
-			said.addProperty("action", reply.action() == null ? "none" : reply.action());
-			history.addLast(Message.assistant(said.toString()));
-			while (history.size() > Math.max(0, cfg.talkHistory))
-				history.removeFirst();
+			Reply reply = parseReply(call.text());
+			if (trace != null) {
+				trace.call(call);
+				trace.planner(formatValid(call.text()), reply.action() == null ? "none" : reply.action(), reply.spec());
+			}
+			if (!isolated) {
+				// remember the turn (only the player's words, not the bulky game state)
+				history.addLast(Message.user(message));
+				JsonObject answer = new JsonObject();
+				answer.addProperty("reply", reply.text());
+				answer.addProperty("action", reply.action() == null ? "none" : reply.action());
+				history.addLast(Message.assistant(answer.toString()));
+				while (history.size() > Math.max(0, cfg.talkHistory))
+					history.removeFirst();
+			}
 			JenEntity now = BuilderManager.findOwnedJen(player);
 			speak(now != null ? now : jen, player, reply.text());
 			if (reply.action() != null)
-				perform(player, jenId, reply);
+				perform(player, jenId, reply, message);
+			else if (trace != null)
+				trace.route("no_build");
 		}));
 	}
 
@@ -145,22 +169,17 @@ public final class TalkManager {
 	/** Jen's eight talk actions, in the order of the talk prompt. */
 	public static final List<String> ACTIONS = List.of("none", "follow", "stay", "come", "stop", "undo", "build", "edit");
 
-	/** JSON schema for a talk reply: {"reply": string, "action": one of {@link #ACTIONS}, "prompt": string}. Used when talkSchemaOutput (S5) is on. */
-	public static JsonObject replySchema() {
-		return replySchema(AIBuilderConfig.get().talkSpec);
-	}
-
-	/** The talk system prompt: talk_prompt.md, plus the spec instructions (Phase D) when {@code withSpec}. */
+	/** The talk/planner system prompt: talk_prompt.md plus the spec instructions and the names of the saved designs. */
 	public static String systemPrompt() {
-		return systemPrompt(AIBuilderConfig.get().talkSpec);
+		return AIBuilderConfig.talkPrompt() + PlannerSpec.promptSection();
 	}
 
-	public static String systemPrompt(boolean withSpec) {
-		return AIBuilderConfig.talkPrompt() + (withSpec ? PlannerSpec.PROMPT_SECTION : "");
-	}
-
-	/** {@code withSpec}: adds the optional "spec" object (not required, so non-build replies stay short). */
-	public static JsonObject replySchema(boolean withSpec) {
+	/**
+	 * JSON schema of every talk/planner reply: {"reply": string, "action": one of {@link #ACTIONS}, "prompt": string, "spec": spec}.
+	 * "spec" is optional, so replies that are not builds stay short.
+	 */
+	public static JsonObject replySchema() {
+		boolean withSpec = true;
 		JsonObject str = new JsonObject();
 		str.addProperty("type", "string");
 		JsonObject action = new JsonObject();
@@ -303,7 +322,8 @@ public final class TalkManager {
 				PlannerSpec.specOf(o));
 	}
 
-	private static void perform(ServerPlayer player, UUID jenId, Reply r) {
+	/** {@code message}: the player's own words (the build text when the reply has no one-line "prompt"). */
+	private static void perform(ServerPlayer player, UUID jenId, Reply r, String message) {
 		String a = r.action();
 		String arg = r.argument() == null ? "" : r.argument().trim();
 		switch (a) {
@@ -319,32 +339,13 @@ public final class TalkManager {
 			case "stop", "cancel" -> BuilderManager.cancel(player);
 			case "undo" -> BuilderManager.undo(player);
 			case "build" -> {
-				// Phase D: a spec goes to the voxel generator when it is installed and suits the request (no redstone modules);
-				// otherwise the plan model builds from the prompt text
-				if (r.spec() != null) {
+				if (r.spec() != null)
 					AibuilderMod.LOGGER.info("[AIBuilder] talk spec: {}", r.spec());
-					if (arg.isEmpty() || arg.equalsIgnoreCase("player"))
-						arg = PlannerSpec.describe(r.spec());
-					if (net.mcreator.aibuilder.builder.gen.GeneratedBuild.suits(r.spec())) {
-						BuilderManager.buildGenerated(player, arg, net.mcreator.aibuilder.builder.gen.GeneratedBuild.fromSpec(r.spec(), arg,
-								net.mcreator.aibuilder.builder.gen.GeneratedBuild.newSeed()));
-						return;
-					}
-				}
 				if (arg.isEmpty() || arg.equalsIgnoreCase("player"))
-					note(jenId, "Action build needs a description in \"prompt\".");
-				else if (r.spec() == null && net.mcreator.aibuilder.builder.gen.GeneratedBuild.suitsText(arg))
-					// no spec: still use the generator for ordinary buildings (size from the text or a default), so only
-					// redstone and edits wait on a full plan-model call
-					BuilderManager.buildGenerated(player, arg, net.mcreator.aibuilder.builder.gen.GeneratedBuild.fromText(arg,
-							net.mcreator.aibuilder.builder.gen.GeneratedBuild.newSeed()));
-				else
-					BuilderManager.requestBuild(player, arg);
+					arg = r.spec() != null ? PlannerSpec.describe(r.spec()) : message;
+				BuildRouter.build(player, r.spec(), arg, message);
 			}
-			case "edit", "change" -> {
-				if (!arg.isEmpty())
-					BuilderManager.requestEdit(player, arg);
-			}
+			case "edit", "change" -> BuildRouter.edit(player, arg.isEmpty() ? message : arg);
 			default -> note(jenId, "Action '" + a + "' is not supported. Supported: follow, stay, come, goto(player), stop, undo, build, edit.");
 		}
 	}

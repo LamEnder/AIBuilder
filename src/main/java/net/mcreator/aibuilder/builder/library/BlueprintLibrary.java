@@ -338,44 +338,22 @@ public final class BlueprintLibrary {
 		return scored.stream().limit(limit).map(Scored::e).toList();
 	}
 
-	/**
-	 * Text added to the build request: the catalogue of modules, the full plans of the most relevant small designs,
-	 * and how to place a module. Empty when the library is empty.
-	 */
-	public static String promptSection(String prompt) {
-		AIBuilderConfig cfg = AIBuilderConfig.get();
-		if (ENTRIES.isEmpty() || cfg.libraryExamples <= 0)
-			return "";
-		StringBuilder sb = new StringBuilder("\n\n# Jen's blueprint library\n");
-		sb.append("These designs exist and can be placed exactly as a module: {\"op\":\"module\",\"name\":\"NAME\",\"origin\":[x,y,z],\"rotate\":\"none|clockwise_90|180|counterclockwise_90\"}\n")
-				.append("origin is where the module's minimum corner goes; rotation turns it around the vertical axis (its front faces south when rotate is none). ")
-				.append("Its own tests are added automatically. Prefer [verified] modules for redstone logic instead of designing gates from scratch, and connect them with wire.\n");
-		int listed = 0;
+	/** Names of the designs Jen can build exactly (for the planner's "library" spec field), at most {@code limit}. */
+	public static List<String> names(int limit) {
+		return all().stream().limit(limit).map(e -> e.name).toList();
+	}
+
+	/** The design the player named in {@code text} ("villager house 4", "villager_house_4"), longest name first; null if none. */
+	public static @org.jspecify.annotations.Nullable Entry namedIn(String text) {
+		String t = " " + text.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", " ") + " ";
+		Entry best = null;
 		for (Entry e : all()) {
-			if (listed++ >= 60) {
-				sb.append("- ... (more designs exist)\n");
-				break;
-			}
-			sb.append("- ").append(e.summary()).append('\n');
+			String n = " " + e.name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", " ").trim() + " ";
+			if (n.isBlank() || !t.contains(n))
+				continue;
+			if (best == null || e.name.length() > best.name.length())
+				best = e;
 		}
-		int shown = 0;
-		for (Entry e : search(prompt, 6)) {
-			if (shown >= cfg.libraryExamples)
-				break;
-			try {
-				BuildPlan p = e.plan();
-				if (p.blocks.size() > cfg.libraryExampleMaxBlocks)
-					continue;
-				sb.append("\n## Reference design \"").append(e.name).append("\"").append(e.verified ? " (verified working)" : "").append('\n');
-				List<BlockPos> inputs = e.inputs();
-				if (!inputs.isEmpty())
-					sb.append("Inputs: ").append(inputs.stream().map(PlanValidator::str).toList()).append('\n');
-				sb.append(p.json.replaceAll("\\s*\\n\\s*", "")).append('\n');
-				shown++;
-			} catch (IOException ex) {
-				// unreadable designs are just skipped
-			}
-		}
-		return sb.toString();
+		return best;
 	}
 }
