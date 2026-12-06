@@ -1,0 +1,239 @@
+c01 s1000: none   big=False   0.81s
+c02 s1000: none   big=False   0.73s
+c03 s1000: none   big=False   2.70s
+c04 s1000: stay   big=False   2.65s
+c05 s1000: none   big=False   2.36s
+c06 s1000: none   big=False   0.74s
+c07 s1000: none   big=False   0.61s
+c08 s1000: none   big=False   0.70s
+c09 s1000: none   big=False   0.73s
+c10 s1000: stay   big=False   2.24s
+c11 s1000: none   big=False   0.61s
+c12 s1000: none   big=False   0.55s
+m01 s1000: follow big=False   2.54s
+m02 s1000: follow big=False   2.56s
+m03 s1000: stay   big=False   2.57s
+m04 s1000: stay   big=False   2.50s
+m05 s1000: come   big=False   2.52s
+m06 s1000: come   big=False   2.19s
+m07 s1000: stop   big=False   0.71s
+m08 s1000: stop   big=False   2.48s
+m09 s1000: undo   big=False   2.52s
+m10 s1000: undo   big=False   0.58s
+m11 s1000: stay   big=False   2.24s
+m12 s1000: stop   big=False   2.60s
+b01 s1000: build  big=False   3.32s
+b02 s1000: build  big=False   2.82s
+b03 s1000: build  big=True    2.55s
+b04 s1000: build  big=False   2.65s
+b05 s1000: build  big=False   2.37s
+b06 s1000: build  big=False   2.70s
+b07 s1000: build  big=False   2.89s
+b08 s1000: build  big=False   2.69s
+b09 s1000: none   big=False   0.94s
+b10 s1000: build  big=False   2.69s
+b11 s1000: build  big=False   2.39s
+b12 s1000: build  big=True    2.77s
+b13 s1000: build  big=False   2.99s
+b14 s1000: build  big=False   2.49s
+b15 s1000: build  big=False   2.67s
+b16 s1000: build  big=False   2.94s
+b17 s1000: build  big=False   3.23s
+b18 s1000: build  big=False   3.49s
+b19 s1000: build  big=True    2.74s
+b20 s1000: build  big=False   2.82s
+b21 s1000: build  big=False   2.68s
+b22 s1000: build  big=False   2.52s
+r01 s1000: build  big=True    3.40s
+r02 s1000: build  big=True    3.56s
+r03 s1000: build  big=False   2.34s
+r04 s1000: build  big=False   2.83s
+r05 s1000: build  big=False   2.74s
+r06 s1000: none   big=False   0.51s
+e01 s1000: edit   big=False   0.80s
+e02 s1000: build  big=False   2.87s
+e03 s1000: edit   big=False   0.87s
+e04 s1000: edit   big=False   0.85s
+e05 s1000: edit   big=False   0.66s
+e06 s1000: edit   big=False   0.77s
+e07 s1000: stay   big=False   2.60s
+e08 s1000: edit   big=False   0.59s
+g01 s1000: build  big=True    3.61s layout=[]
+g02 s1000: build  big=True    3.34s layout=[]
+g03 s1000: follow big=True    5.13s layout=['keep_1: unknown anchor near', 'keep_1: attach_to without side']
+g04 s1000: build  big=True    4.48s layout=[]
+g05 s1000: build  big=True    2.85s layout=[]
+g06 s1000: build  big=True    3.43s layout=[]
+g07 s1000: build  big=True    2.73s layout=[]
+g08 s1000: build  big=True    3.40s layout=[]
+g09 s1000: build  big=True    2.84s layout=[]
+g10 s1000: build  big=True    3.68s layout=[]
+g11 s1000: build  big=True    6.24s layout=['main_hall: unknown anchor north', 'wing_east: unknown anchor east', 'wing_west: unknown anchor west']
+g12 s1000: build  big=True    3.77s layout=[]
+c01 s1001: none   big=False   2.44s
+c02 s1001: none   big=False   0.71s
+c03 s1001: none   big=False   0.74s
+c04 s1001: none   big=False   2.70s
+c05 s1001: none   big=False   0.57s
+c06 s1001: none   big=False   0.64s
+c07 s1001: none   big=False   0.75s
+c08 s1001: none   big=False   0.74s
+c09 s1001: none   big=False   0.74s
+c10 s1001: none   big=False   0.60s
+c11 s1001: none   big=False   0.80s
+c12 s1001: none   big=False   0.59s
+m01 s1001: follow big=False   2.48s
+m02 s1001: follow big=True    2.44s
+m03 s1001: stay   big=False   0.63s
+m04 s1001: stay   big=False   2.64s
+m05 s1001: stay   big=False   2.56s
+m06 s1001: none   big=False   0.49s
+m07 s1001: stop   big=False   0.54s
+m08 s1001: stop   big=False   2.43s
+m09 s1001: undo   big=False   2.30s
+m10 s1001: undo   big=False   0.61s
+m11 s1001: stay   big=False   0.55s
+m12 s1001: stop   big=False   0.62s
+b01 s1001: build  big=False   2.97s
+b02 s1001: build  big=False   2.45s
+b03 s1001: build  big=False   2.41s
+b04 s1001: build  big=True    2.92s
+b05 s1001: build  big=False   2.66s
+b06 s1001: build  big=False   2.34s
+b07 s1001: build  big=False   2.90s
+b08 s1001: build  big=False   2.41s
+b09 s1001: build  big=True    2.59s
+b10 s1001: build  big=True    3.15s
+b11 s1001: none   big=False   0.77s
+b12 s1001: build  big=True    2.71s
+b13 s1001: build  big=False   2.89s
+b14 s1001: build  big=True    2.53s
+b15 s1001: none   big=False   2.28s
+b16 s1001: build  big=False   2.73s
+b17 s1001: build  big=False   3.11s
+b18 s1001: build  big=False   3.46s
+b19 s1001: build  big=False   2.26s
+b20 s1001: build  big=False   2.60s
+b21 s1001: build  big=False   2.87s
+b22 s1001: build  big=False   2.68s
+r01 s1001: build  big=False   2.11s
+r02 s1001: none   big=False   0.70s
+r03 s1001: build  big=False   2.84s
+r04 s1001: build  big=True    3.22s
+r05 s1001: build  big=False   2.49s
+r06 s1001: build  big=True    2.64s
+e01 s1001: edit   big=False   0.93s
+e02 s1001: edit   big=False   0.75s
+e03 s1001: edit   big=False   0.74s
+e04 s1001: edit   big=False   0.69s
+e05 s1001: edit   big=False   0.60s
+e06 s1001: edit   big=False   0.88s
+e07 s1001: none   big=False   0.64s
+e08 s1001: edit   big=False   0.61s
+g01 s1001: none   big=False   0.71s layout=['no layout']
+g02 s1001: none   big=False   1.01s layout=['no layout']
+g03 s1001: build  big=True    3.98s layout=[]
+g04 s1001: build  big=True    3.68s layout=['Just_Keep: new part without anchor']
+g05 s1001: build  big=True    3.06s layout=[]
+g06 s1001: build  big=True    3.37s layout=[]
+g07 s1001: build  big=True    3.10s layout=[]
+g08 s1001: build  big=True    3.19s layout=[]
+g09 s1001: build  big=True    5.23s layout=['duplicate ids', ': new part without anchor', ': new part without anchor']
+g10 s1001: build  big=True    3.93s layout=[]
+g11 s1001: build  big=True    4.52s layout=['part_1: unknown anchor none', 'part_1: attach_to without side']
+g12 s1001: build  big=True    3.66s layout=[]
+c01 s1002: none   big=False   0.59s
+c02 s1002: none   big=False   2.55s
+c03 s1002: none   big=False   2.55s
+c04 s1002: none   big=False   2.68s
+c05 s1002: none   big=False   2.49s
+c06 s1002: stay   big=False   2.76s
+c07 s1002: none   big=False   0.83s
+c08 s1002: none   big=False   0.69s
+c09 s1002: none   big=False   0.63s
+c10 s1002: none   big=False   2.32s
+c11 s1002: none   big=False   0.89s
+c12 s1002: none   big=False   0.75s
+m01 s1002: follow big=False   2.63s
+m02 s1002: follow big=False   2.49s
+m03 s1002: stay   big=False   2.36s
+m04 s1002: stay   big=False   0.59s
+m05 s1002: come   big=False   2.62s
+m06 s1002: come   big=False   2.40s
+m07 s1002: stop   big=False   2.53s
+m08 s1002: stop   big=False   0.51s
+m09 s1002: undo   big=False   0.54s
+m10 s1002: undo   big=False   0.58s
+m11 s1002: stay   big=False   0.50s
+m12 s1002: stop   big=False   2.21s
+b01 s1002: stay   big=False   2.68s
+b02 s1002: build  big=False   2.63s
+b03 s1002: build  big=False   2.59s
+b04 s1002: build  big=False   2.34s
+b05 s1002: build  big=True    2.74s
+b06 s1002: build  big=True    2.38s
+b07 s1002: build  big=False   2.90s
+b08 s1002: build  big=False   2.93s
+b09 s1002: build  big=True    3.28s
+b10 s1002: build  big=False   2.77s
+b11 s1002: build  big=False   3.10s
+b12 s1002: none   big=False   0.88s
+b13 s1002: build  big=False   3.62s
+b14 s1002: build  big=False   2.51s
+b15 s1002: build  big=False   3.23s
+b16 s1002: build  big=False   2.58s
+b17 s1002: build  big=False   3.09s
+b18 s1002: build  big=False   3.40s
+b19 s1002: build  big=True    2.19s
+b20 s1002: build  big=False   2.60s
+b21 s1002: build  big=False   2.85s
+b22 s1002: build  big=False   3.02s
+r01 s1002: build  big=False   2.23s
+r02 s1002: build  big=True    2.93s
+r03 s1002: build  big=True    2.28s
+r04 s1002: build  big=False   2.57s
+r05 s1002: none   big=False   0.63s
+r06 s1002: none   big=False   0.63s
+e01 s1002: edit   big=False   0.66s
+e02 s1002: build  big=False   3.01s
+e03 s1002: edit   big=False   2.80s
+e04 s1002: edit   big=False   2.35s
+e05 s1002: edit   big=False   2.45s
+e06 s1002: edit   big=False   1.23s
+e07 s1002: build  big=False   2.25s
+e08 s1002: edit   big=True    2.50s
+g01 s1002: build  big=True    3.11s layout=[]
+g02 s1002: build  big=True    3.36s layout=[]
+g03 s1002: build  big=True    5.65s layout=['keep: unknown anchor none', 'keep: attach_to without side']
+g04 s1002: stay   big=True    3.61s layout=['keep_north: unknown anchor north']
+g05 s1002: build  big=True    3.42s layout=[]
+g06 s1002: build  big=True    6.34s layout=['main: unknown anchor none', 'main: attach_to without side']
+g07 s1002: build  big=True    3.44s layout=[]
+g08 s1002: build  big=True    3.07s layout=[]
+g09 s1002: build  big=True    3.31s layout=[]
+g10 s1002: build  big=True    2.79s layout=['free layout without parts']
+g11 s1002: build  big=True    5.15s layout=['hall: unknown anchor near', 'hall: attach_to without side', 'wing_north: unknown anchor north']
+g12 s1002: build  big=True    3.98s layout=[]
+{
+  "model": "qwen/qwen3.5-9b",
+  "variant": "B",
+  "repeats": 3,
+  "n": 216,
+  "errors": 0,
+  "valid_json": 1.0,
+  "action_acc": 0.894,
+  "spec_acc": 0.894,
+  "big_detected": "34/36",
+  "false_big": "18/84",
+  "template_acc": "32/36",
+  "layout_valid": "24/36",
+  "changes_acc": "23/27",
+  "median_s_ordinary": 2.46,
+  "p90_s_ordinary": 2.99,
+  "median_s_big": 3.43,
+  "p90_s_big": 5.36,
+  "median_tokens_ordinary": 149.0,
+  "median_tokens_big": 215.0,
+  "median_prompt_tokens": 1325.0,
+  "results": "results\\layout_B_qwen_qwen3.5-9b.jsonl"
+}

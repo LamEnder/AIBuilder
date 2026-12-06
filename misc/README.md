@@ -19,6 +19,7 @@ State of the project on 9 Nov 2026: work in progress, open items, decisions made
 | planner_utterances.jsonl | 60 labelled utterances: chat (`none`), follow/stay/come/stop/undo, build with expected spec fields (kind, floors, roof, footprint, style, features), redstone builds (`modules`), edits. Not taken from the study's utterances. |
 | talk_system.md, talk_schema.json | Jen's exact talk system prompt and reply schema with the `spec` object on. Generated from the mod (`PlannerSpec.writeEvalFiles`); regenerate after changing `talk_prompt.md` or `PlannerSpec`. |
 | planner_eval.py | Sends each utterance to LM Studio and scores valid-JSON rate, action accuracy, spec field accuracy and latency. Standard-library Python. `--schema` sends the schema, `--reasoning none` turns off hidden thinking. |
+| layout_eval.py, layout_utterances.jsonl | Task C design comparison (6 Dec 2026): how big multi-part builds get their layout (0 = no layout, A = optional in the spec, B = required in the spec, C = footprint over 32 triggers a second call, D = Java decides from size and words, then a second call). 12 big-build utterances with expected template and part changes, plus the 60 above. Results in `results/layout_*`. |
 | results/ | One JSONL per run plus `summary.csv` (written by the script; never edited by hand). |
 
 ## train/voxel/  (roadmap Phase C: the voxel generator, PyTorch, conda env `aibuilder`)

@@ -1,0 +1,6 @@
+model,variant,repeats,n,errors,valid_json,action_acc,spec_acc,big_detected,false_big,template_acc,layout_valid,changes_acc,median_s_ordinary,p90_s_ordinary,median_s_big,p90_s_big,median_tokens_ordinary,median_tokens_big,median_prompt_tokens,results
+qwen/qwen3.5-9b,0,3,216,0,1.0,0.903,0.939,0/36,0/84,0/36,0/36,0/27,2.21,2.62,2.84,3.21,134.5,180.0,921.0,results\layout_0_qwen_qwen3.5-9b.jsonl
+qwen/qwen3.5-9b,A,3,216,0,1.0,0.926,0.944,5/36,0/84,5/36,5/36,4/27,2.14,2.57,2.84,3.57,127.5,170.0,1313.0,results\layout_A_qwen_qwen3.5-9b.jsonl
+qwen/qwen3.5-9b,B,3,216,0,1.0,0.894,0.894,34/36,18/84,32/36,24/36,23/27,2.46,2.99,3.43,5.36,149.0,215.0,1325.0,results\layout_B_qwen_qwen3.5-9b.jsonl
+qwen/qwen3.5-9b,C,3,216,0,1.0,0.903,0.924,5/36,0/84,5/36,4/36,2/27,2.22,2.61,2.61,6.57,134.5,166.5,937.0,results\layout_C_qwen_qwen3.5-9b.jsonl
+qwen/qwen3.5-9b,D,3,216,0,1.0,0.898,0.955,31/36,0/84,30/36,20/36,18/27,2.26,2.65,5.23,12.11,136.0,312.0,921.0,results\layout_D_qwen_qwen3.5-9b.jsonl

@@ -1,0 +1,12 @@
+{"id":"g01","utterance":"build me a castle","action":"build","layout":{"template":["castle"]}}
+{"id":"g02","utterance":"build a big stone brick castle with four towers and a keep","action":"build","layout":{"template":["castle"],"params":{"towers":4}}}
+{"id":"g03","utterance":"a castle with only two towers, none on the north side","action":"build","layout":{"template":["castle"],"remove":["tower_nw","tower_ne"],"alt_params":{"towers":2}}}
+{"id":"g04","utterance":"build a castle, but make the keep three floors tall","action":"build","layout":{"template":["castle"],"modify":{"keep":{"floors":3}}}}
+{"id":"g05","utterance":"build an L-shaped dark oak house","action":"build","layout":{"template":["winged_house"],"params":{"wings":2}}}
+{"id":"g06","utterance":"a U-shaped mansion around a yard that opens to the south","action":"build","layout":{"template":["winged_house","courtyard"],"params":{"wings":3}}}
+{"id":"g07","utterance":"make a small village of five houses along a road","action":"build","layout":{"template":["village_row"],"params":{"houses":5}}}
+{"id":"g08","utterance":"build a row of three shops along a cobblestone path","action":"build","layout":{"template":["village_row"],"params":{"houses":3}}}
+{"id":"g09","utterance":"a walled courtyard with a house and a well in the middle","action":"build","layout":{"template":["courtyard"]}}
+{"id":"g10","utterance":"a farmstead: a house with a barn attached to its east side and a windmill nearby","action":"build","layout":{"template":["free","courtyard"],"min_parts":3}}
+{"id":"g11","utterance":"build a huge manor house, about 60 by 40 blocks","action":"build","layout":{"template":["winged_house","free"]}}
+{"id":"g12","utterance":"build a castle with a lighthouse attached to the south wall","action":"build","layout":{"template":["castle"],"add":1}}
