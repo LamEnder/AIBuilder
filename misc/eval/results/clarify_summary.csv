@@ -1,0 +1,9 @@
+model,variant,rule,repeats,errors,vague_asked,right_field,clear_asked,action_acc_clear,median_s,median_tokens,results
+qwen/qwen3.5-9b,J,strict,3,0,22/30,22/30,37/81,76/81,2.45,152,results\clarify_J_qwen_qwen3.5-9b.jsonl
+qwen/qwen3.5-9b,J,lenient,3,0,19/30,19/30,0/81,76/81,2.45,152,results\clarify_J_qwen_qwen3.5-9b.jsonl
+qwen/qwen3.5-9b,G,strict,3,0,16/30,12/30,41/81,75/81,2.5,149,results\clarify_G_qwen_qwen3.5-9b.jsonl
+qwen/qwen3.5-9b,G,lenient,3,0,12/30,11/30,4/81,75/81,2.5,149,results\clarify_G_qwen_qwen3.5-9b.jsonl
+qwen/qwen3.5-9b,M,model,3,0,7/30,0/30,0/81,77/81,2.29,136,results\clarify_M_qwen_qwen3.5-9b.jsonl
+qwen/qwen3.5-9b,J_rescored,strict,3,0,22/30,22/30,37/81,76/81,5/30,2/81,2.45,152,results\clarify_J_qwen_qwen3.5-9b_rescored.jsonl
+qwen/qwen3.5-9b,J_rescored,lenient,3,0,19/30,19/30,0/81,76/81,5/30,2/81,2.45,152,results\clarify_J_qwen_qwen3.5-9b_rescored.jsonl
+qwen/qwen3.5-9b,J_rescored,words,3,0,24/30,24/30,0/81,76/81,5/30,2/81,2.45,152,results\clarify_J_qwen_qwen3.5-9b_rescored.jsonl

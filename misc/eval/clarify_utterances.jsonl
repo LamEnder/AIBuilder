@@ -1,0 +1,10 @@
+{"id":"v01","utterance":"build me something nice","action":"build","vague":true,"ask":["kind"]}
+{"id":"v02","utterance":"build something","action":"build","vague":true,"ask":["kind"]}
+{"id":"v03","utterance":"a house","action":"build","vague":true,"ask":["size","style"]}
+{"id":"v04","utterance":"can you build me a house","action":"build","vague":true,"ask":["size","style"]}
+{"id":"v05","utterance":"make me a tower","action":"build","vague":true,"ask":["size","style","floors"]}
+{"id":"v06","utterance":"build a castle","action":"build","vague":true,"ask":["size","style"]}
+{"id":"v07","utterance":"i want a cool base","action":"build","vague":true,"ask":["kind","size","style"]}
+{"id":"v08","utterance":"build a redstone thing","action":"build","vague":true,"ask":["logic"]}
+{"id":"v09","utterance":"make a building for me","action":"build","vague":true,"ask":["kind"]}
+{"id":"v10","utterance":"build a home for me please","action":"build","vague":true,"ask":["size","style"]}
