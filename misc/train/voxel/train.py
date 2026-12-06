@@ -56,11 +56,58 @@ def mean_stats(stats):
     return {k: float(np.mean([s[k] for s in stats])) for k in stats[0]} if stats else {}
 
 
+class BestKeeper:
+    """Keeps the checkpoint with the lowest held-out score (sum of the train.select_<stage> test metrics) as <name>.pt,
+    the latest epoch as <name>_last.pt, and stops early after train.early_stop_patience epochs without improvement (0 = never)."""
+
+    def __init__(self, cfg, stage, out, name):
+        t = cfg["train"]
+        self.keys = t.get(f"select_{stage}", [])
+        self.patience = t.get("early_stop_patience", 0)
+        self.best, self.best_epoch, self.bad = None, 0, 0
+        self.best_path, self.last_path = os.path.join(out, name + ".pt"), os.path.join(out, name + "_last.pt")
+        self.cfg, self.best_state = cfg, None
+
+    def update(self, epoch, row, model):
+        """Adds score/is_best to row and saves checkpoints. Returns True when training should stop."""
+        score = sum(row[f"test_{k}"] for k in self.keys) if self.keys else -epoch
+        improved = self.best is None or score < self.best - 1e-4
+        row["select_score"], row["is_best"] = round(score, 4), int(improved)
+        state = {"cfg": self.cfg, "model": model.state_dict(), "epoch": epoch, "select_score": score}
+        torch.save(state, self.last_path)
+        if improved:
+            self.best, self.best_epoch, self.bad = score, epoch, 0
+            torch.save(state, self.best_path)
+            self.best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+        else:
+            self.bad += 1
+        return bool(self.patience) and self.bad >= self.patience
+
+    def finish(self, model, stage):
+        print(f"[{stage}] best epoch {self.best_epoch}, select_score {self.best:.4f} ({' + '.join('test_' + k for k in self.keys)})")
+        if self.best_state is not None:
+            model.load_state_dict(self.best_state)
+
+
+def fixed_seed_eval(fn, seed=12345):
+    """Runs fn with a fixed RNG seed (stable test scores for random masking), then restores the RNG state."""
+    cpu = torch.get_rng_state()
+    cuda = torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None
+    torch.manual_seed(seed)
+    try:
+        return fn()
+    finally:
+        torch.set_rng_state(cpu)
+        if cuda is not None:
+            torch.cuda.set_rng_state_all(cuda)
+
+
 def train_vq(cfg, dev, train, test, out, max_steps=0):
     model = VQVAE(cfg).to(dev)
     t = cfg["train"]
     opt = torch.optim.AdamW(model.parameters(), lr=t["lr_vq"], weight_decay=t["weight_decay"])
     scaler = torch.amp.GradScaler(enabled=t["amp"] and dev.type == "cuda")
+    keeper = BestKeeper(cfg, "vq", out, "vqvae")
     steps = 0
     for epoch in range(1, t["epochs_vq"] + 1):
         model.train()
@@ -84,11 +131,15 @@ def train_vq(cfg, dev, train, test, out, max_steps=0):
                 te.append(model.loss(grid.to(dev))[1])
         row = {"stage": "vq", "epoch": epoch, "seconds": round(time.time() - t0, 1),
                **{f"train_{k}": round(v, 4) for k, v in mean_stats(tr).items()}, **{f"test_{k}": round(v, 4) for k, v in mean_stats(te).items()}}
+        stop = keeper.update(epoch, row, model)
         print(row)
         log_row(os.path.join(out, "metrics.csv"), row)
-        torch.save({"cfg": cfg, "model": model.state_dict()}, os.path.join(out, "vqvae.pt"))
+        if stop:
+            print(f"[vq] early stop: no improvement for {keeper.patience} epochs")
+            break
         if max_steps and steps >= max_steps:
             break
+    keeper.finish(model, "vq")
     return model
 
 
@@ -108,6 +159,7 @@ def train_tf(cfg, dev, vq, train, test, out, max_steps=0):
     te_set = torch.utils.data.TensorDataset(te_codes, torch.from_numpy(test.text), torch.from_numpy(test.size))
     model = MaskGIT(cfg).to(dev)
     opt = torch.optim.AdamW(model.parameters(), lr=t["lr_tf"], weight_decay=t["weight_decay"])
+    keeper = BestKeeper(cfg, "tf", out, "maskgit")
     steps = 0
     for epoch in range(1, t["epochs_tf"] + 1):
         model.train()
@@ -124,17 +176,24 @@ def train_tf(cfg, dev, vq, train, test, out, max_steps=0):
             if max_steps and steps >= max_steps:
                 break
         model.eval()
-        te = []
-        with torch.no_grad():
-            for codes, text, size in torch.utils.data.DataLoader(te_set, batch_size=t["batch_tf"]):
-                te.append(model.loss(codes.to(dev), text.to(dev), size.to(dev), cond_dropout=0)[1])
+        def evaluate():  # same masks every epoch, so test scores are comparable
+            res = []
+            with torch.no_grad():
+                for codes, text, size in torch.utils.data.DataLoader(te_set, batch_size=t["batch_tf"]):
+                    res.append(model.loss(codes.to(dev), text.to(dev), size.to(dev), cond_dropout=0)[1])
+            return res
+        te = fixed_seed_eval(evaluate)
         row = {"stage": "tf", "epoch": epoch, "seconds": round(time.time() - t0, 1),
                **{f"train_{k}": round(v, 4) for k, v in mean_stats(tr).items()}, **{f"test_{k}": round(v, 4) for k, v in mean_stats(te).items()}}
+        stop = keeper.update(epoch, row, model)
         print(row)
         log_row(os.path.join(out, "metrics.csv"), row)
-        torch.save({"cfg": cfg, "model": model.state_dict()}, os.path.join(out, "maskgit.pt"))
+        if stop:
+            print(f"[tf] early stop: no improvement for {keeper.patience} epochs")
+            break
         if max_steps and steps >= max_steps:
             break
+    keeper.finish(model, "tf")
     return model
 
 

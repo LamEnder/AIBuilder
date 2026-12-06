@@ -126,6 +126,8 @@ class VQVAE(nn.Module):
             stats = {
                 "ce_shape": ce_shape.item(), "ce_orient": ce_orient.item(), "ce_slot": ce_slot.item(), "commit": commit.item(),
                 "acc_filled": ((pred == grid[:, 0]).float() * filled).sum().item() / denom.item(),
+                "acc_orient": ((lo.argmax(1) == grid[:, 1]).float() * filled).sum().item() / denom.item(),
+                "acc_slot": ((lsl.argmax(1) == grid[:, 2]).float() * filled).sum().item() / denom.item(),
                 "iou": (((pred != 0) & (grid[:, 0] != 0)).sum() / ((pred != 0) | (grid[:, 0] != 0)).sum().clamp(min=1)).item(),
                 "codes_used": ids.unique().numel(),
             }

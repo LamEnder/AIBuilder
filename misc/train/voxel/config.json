@@ -41,6 +41,9 @@
     "amp": true,
     "workers": 0,
     "seed": 1000,
+    "early_stop_patience": 6,
+    "select_vq": ["ce_shape", "ce_orient", "ce_slot"],
+    "select_tf": ["ce"],
     "out_dir": "runs/voxel-v1"
   }
 }
