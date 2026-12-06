@@ -80,8 +80,8 @@ J_WORDS = {
     "roof": W(r"roof|roofs"),
     "features": W(r"door|windows?|chimney|porch|balcony|fence|garden|path|bed|storage|chests?|crafting|furnace|lights?|lamps?|torches|stairs|"
                   r"basement|bell|water|counter"),
-    "kind": W(r"house|home|cabin|watchtower|towers|houses|cottage|hut|tower|bridge|barn|shop|market|church|chapel|temple|castle|fort|fortress|wall|gate|well|windmill|"
-              r"lighthouse|shelter|farm|garden|statue|mansion|manor|villa"),
+    "kind": re.compile(r"\b((?:house|home|cabin|watchtower|towers|cottage|hut|tower|bridge|barn|shop|market|church|chapel|temple|castle|fort|"
+                       r"fortress|wall|gate|well|windmill|lighthouse|shelter|farm|garden|statue|mansion|manor|villa|village|keep)(?:e?s)?)\b", re.I),
 }
 
 

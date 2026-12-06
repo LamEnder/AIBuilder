@@ -99,6 +99,11 @@ public class AIBuilderConfig {
 	public boolean singleJen = true;
 	/** Chat messages starting with this word (e.g. "Jen, build a tower") are sent to Jen. Empty disables. */
 	public String chatTrigger = "jen";
+	/**
+	 * Vague build requests ("a house", "build something"): "ask" = up to 2 clickable questions first (no answer in 60 s or
+	 * "surprise me" builds with defaults); "draft" = build with defaults, then offer quick changes; "off" = never ask.
+	 */
+	public String clarify = "ask";
 	/** Only operators can use /aibuild. */
 	public boolean opOnly = false;
 	/** Save every prompt + model response under logs/aibuilder/ for debugging. */

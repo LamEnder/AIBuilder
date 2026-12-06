@@ -49,6 +49,11 @@ public final class AIBuilderCommands {
 		d.register(Commands.literal("aibuild").requires(src -> !AIBuilderConfig.get().opOnly || Commands.LEVEL_GAMEMASTERS.check(src.permissions()))
 				.then(Commands.literal("edit").then(Commands.argument("change", StringArgumentType.greedyString())
 						.executes(c -> player(c, p -> BuilderManager.requestEdit(p, StringArgumentType.getString(c, "change"))))))
+				.then(Commands.literal("answer").then(Commands.argument("answer", StringArgumentType.greedyString())
+						.executes(c -> player(c, p -> {
+							if (!net.mcreator.aibuilder.builder.talk.Clarify.answer(p, StringArgumentType.getString(c, "answer")))
+								BuilderManager.say(p, "I didn't ask you anything just now.");
+						}))))
 				.then(Commands.literal("talk").then(Commands.argument("message", StringArgumentType.greedyString())
 						.executes(c -> player(c, p -> net.mcreator.aibuilder.builder.talk.TalkManager.talk(p, StringArgumentType.getString(c, "message"))))))
 				.then(library())

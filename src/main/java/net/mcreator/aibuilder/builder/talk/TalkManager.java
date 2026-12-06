@@ -157,9 +157,12 @@ public final class TalkManager {
 					history.removeFirst();
 			}
 			JenEntity now = BuilderManager.findOwnedJen(player);
-			speak(now != null ? now : jen, player, reply.text());
+			// a vague build gets a question first; the planner's reply already promises the build, so it is not spoken
+			boolean asking = "build".equals(reply.action()) && Clarify.wouldAsk(player, reply.spec(), message, trace != null);
+			if (!asking)
+				speak(now != null ? now : jen, player, reply.text());
 			if (reply.action() != null)
-				perform(player, jenId, reply, message);
+				perform(player, jenId, reply, message, trace != null);
 			else if (trace != null)
 				trace.route("no_build");
 		}));
@@ -352,7 +355,7 @@ public final class TalkManager {
 	}
 
 	/** {@code message}: the player's own words (the build text when the reply has no one-line "prompt"). */
-	private static void perform(ServerPlayer player, UUID jenId, Reply r, String message) {
+	private static void perform(ServerPlayer player, UUID jenId, Reply r, String message, boolean benchmark) {
 		String a = r.action();
 		String arg = r.argument() == null ? "" : r.argument().trim();
 		switch (a) {
@@ -372,7 +375,8 @@ public final class TalkManager {
 					AibuilderMod.LOGGER.info("[AIBuilder] talk spec: {}", r.spec());
 				if (arg.isEmpty() || arg.equalsIgnoreCase("player"))
 					arg = r.spec() != null ? PlannerSpec.describe(r.spec()) : message;
-				BuildRouter.build(player, r.spec(), arg, message);
+				if (!Clarify.intercept(player, r.spec(), arg, message, benchmark))
+					BuildRouter.build(player, r.spec(), arg, message);
 			}
 			case "edit", "change" -> BuildRouter.edit(player, arg.isEmpty() ? message : arg);
 			default -> note(jenId, "Action '" + a + "' is not supported. Supported: follow, stay, come, goto(player), stop, undo, build, edit.");

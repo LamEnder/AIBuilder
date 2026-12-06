@@ -179,7 +179,7 @@ public final class PlannerSpec {
 		return sb.toString();
 	}
 
-	private static String str(JsonObject o, String k) {
+	static String str(JsonObject o, String k) {
 		return o.has(k) && o.get(k).isJsonPrimitive() ? o.get(k).getAsString().trim() : "";
 	}
 

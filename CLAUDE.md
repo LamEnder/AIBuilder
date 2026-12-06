@@ -63,6 +63,8 @@ then repaints (`Mode.OVERLAY`, style only, same seed) or regenerates (`Mode.REPL
 - `AIBuilderConfig`: JSON config.
 - `JenRegistry`: one Jen per world (SavedData).
 - `talk/`: chat replies as `{reply, action, prompt, spec}` (`PlannerSpec` holds the spec schema and the edit prompt).
+  `Clarify` asks up to 2 clickable questions for vague builds (rule from the player's words, Java templates, draft per player,
+  `/aibuild answer`, 60 s timeout, config `clarify` ask|draft|off; never in a benchmark run).
   Sends a memory note + the last `talkKeepTurns` turns and a game-state note. `TalkMemory` folds old turns into the note
   (kind `compact`, at `compactAt` of the context from `llm/ContextWindow`; hard guard at 0.85) and stores it on Jen (data
   attachment, `/aibuild memory [clear]`). In a benchmark run (session has a `RunTrace`) a turn is isolated: no history, no note.

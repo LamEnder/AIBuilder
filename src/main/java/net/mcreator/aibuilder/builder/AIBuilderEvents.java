@@ -133,6 +133,19 @@ public final class AIBuilderEvents {
 	@SubscribeEvent
 	public static void onChat(ServerChatEvent event) {
 		String trigger = AIBuilderConfig.get().chatTrigger;
+		ServerPlayer asker = event.getPlayer();
+		if (net.mcreator.aibuilder.builder.talk.Clarify.pending(asker)) {
+			// Jen asked a question: the next message is the answer, with or without the trigger word
+			String raw = event.getRawText();
+			asker.level().getServer().execute(() -> {
+				if (!net.mcreator.aibuilder.builder.talk.Clarify.answer(asker, raw) && trigger != null && !trigger.isBlank()) {
+					Matcher a = Pattern.compile("^\\s*" + Pattern.quote(trigger) + "\\b[\\s,:!]*(.*)$", Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(raw);
+					if (a.matches() && AIBuilderCommands.allowed(asker))
+						handleChat(asker, a.group(1).trim());
+				}
+			});
+			return;
+		}
 		if (trigger == null || trigger.isBlank())
 			return;
 		Matcher m = Pattern.compile("^\\s*" + Pattern.quote(trigger) + "\\b[\\s,:!]*(.*)$", Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(event.getRawText());
@@ -192,12 +205,14 @@ public final class AIBuilderEvents {
 	public static void onServerTick(net.neoforged.neoforge.event.tick.ServerTickEvent.Post event) {
 		net.mcreator.aibuilder.builder.llm.ModelStatus.tick(event.getServer());
 		net.mcreator.aibuilder.builder.library.LibraryWatcher.tick(event.getServer());
+		net.mcreator.aibuilder.builder.talk.Clarify.tick(event.getServer());
 	}
 
 	@SubscribeEvent
 	public static void onServerStopped(ServerStoppedEvent event) {
 		BuilderManager.clearAll();
 		TalkManager.clearAll();
+		net.mcreator.aibuilder.builder.talk.Clarify.clearAll();
 		net.mcreator.aibuilder.builder.bench.BenchmarkHarness.reset();
 		net.mcreator.aibuilder.builder.library.LibraryWatcher.reset();
 	}

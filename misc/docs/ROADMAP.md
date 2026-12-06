@@ -19,7 +19,9 @@ already refuses to run during a benchmark.
 - Big builds from parts (C) are done: a second planner call (`layout`) picks a template (castle, winged house, village row,
   courtyard, free) and Java composes up to 12 generated 32^3 parts into builds up to 96 wide. Chosen from a comparison of
   four ways to describe the parts (`misc/eval/layout_eval.py`, variant D: Java decides "big", then a layout call).
-- Next (`NEXT_TASKS.md`): clarifying questions (D).
+- Clarifying questions (D) are done: Java asks up to 2 clickable questions when the player's words leave the kind, or the
+  size and material of a generic house/castle/tower, open (`misc/eval/clarify_eval.py` chose the rule and Java-written questions).
+- All of `NEXT_TASKS.md` (A-D) is done; big builds and questions still need an in-game test.
 
 ## Goal
 

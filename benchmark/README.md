@@ -51,7 +51,7 @@ S2 = `runRedstoneTests` (in-world truth-table tests of compiled circuits), S4 = 
   seed goes to the model and to the voxel generator.
 - Order: all task × repeat pairs, shuffled with a fixed seed (recorded as `order_index`).
 - Build runs: teleports the player to the start, calls Jen over, sends the prompt like `/aibuild <prompt>`
-  (one isolated planner turn: no chat history, no events), waits until Jen is idle again (limit 30 min,
+  (one isolated planner turn: no chat history, no events, never a clarifying question), waits until Jen is idle again (limit 30 min,
   then `run_timeout`), writes the row, saves the plan, and undoes only what this run built.
 - Utterance runs: sends the utterance straight to the talk manager with an empty chat history. Jen does
   not speak or act. The live game state is used when S4 is on.
