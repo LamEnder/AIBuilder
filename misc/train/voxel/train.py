@@ -107,13 +107,14 @@ def fixed_seed_eval(fn, seed=12345):
             torch.cuda.set_rng_state_all(cuda)
 
 
-def train_vq(cfg, dev, train, test, out, max_steps=0):
+def train_vq(cfg, dev, train, test, out, max_steps=0, max_minutes=0):
     model = VQVAE(cfg).to(dev)
     t = cfg["train"]
     opt = torch.optim.AdamW(model.parameters(), lr=t["lr_vq"], weight_decay=t["weight_decay"])
     scaler = torch.amp.GradScaler(enabled=t["amp"] and dev.type == "cuda")
     keeper = BestKeeper(cfg, "vq", out, "vqvae")
     steps = 0
+    start = time.time()
     for epoch in range(1, t["epochs_vq"] + 1):
         model.train()
         tr, t0 = [], time.time()
@@ -142,6 +143,9 @@ def train_vq(cfg, dev, train, test, out, max_steps=0):
         if stop:
             print(f"[vq] early stop: no improvement for {keeper.patience} epochs")
             break
+        if max_minutes and time.time() - start > max_minutes * 60:
+            print(f"[vq] time limit: {max_minutes} min reached after epoch {epoch}")
+            break
         if max_steps and steps >= max_steps:
             break
     keeper.finish(model, "vq")
@@ -157,7 +161,7 @@ def encode_all(vq, samples, dev, batch):
     return torch.cat(codes) if codes else torch.zeros(0, dtype=torch.long)
 
 
-def train_tf(cfg, dev, vq, train, test, out, max_steps=0):
+def train_tf(cfg, dev, vq, train, test, out, max_steps=0, max_minutes=0):
     t = cfg["train"]
     tr_codes, te_codes = encode_all(vq, train, dev, t["batch_vq"]), encode_all(vq, test, dev, t["batch_vq"])
     tr_set = torch.utils.data.TensorDataset(tr_codes, torch.from_numpy(train.text), torch.from_numpy(train.size))
@@ -166,6 +170,7 @@ def train_tf(cfg, dev, vq, train, test, out, max_steps=0):
     opt = torch.optim.AdamW(model.parameters(), lr=t["lr_tf"], weight_decay=t["weight_decay"])
     keeper = BestKeeper(cfg, "tf", out, "maskgit")
     steps = 0
+    start = time.time()
     for epoch in range(1, t["epochs_tf"] + 1):
         model.train()
         tr, t0 = [], time.time()
@@ -195,6 +200,9 @@ def train_tf(cfg, dev, vq, train, test, out, max_steps=0):
         log_row(os.path.join(out, "metrics_tf.csv"), row)
         if stop:
             print(f"[tf] early stop: no improvement for {keeper.patience} epochs")
+            break
+        if max_minutes and time.time() - start > max_minutes * 60:
+            print(f"[tf] time limit: {max_minutes} min reached after epoch {epoch}")
             break
         if max_steps and steps >= max_steps:
             break
@@ -254,6 +262,8 @@ def main():
     p.add_argument("--smoke", action="store_true", help="tiny model, CPU, a few steps of each stage")
     p.add_argument("--estimate", action="store_true", help="measure params, GPU memory and step time, then stop")
     p.add_argument("--voxels", default="", help="override data.voxels_dir")
+    p.add_argument("--max-minutes-vq", type=float, default=0, help="stop the stage after the epoch that passes this (0 = no limit)")
+    p.add_argument("--max-minutes-tf", type=float, default=0, help="stop the stage after the epoch that passes this (0 = no limit)")
     args = p.parse_args()
 
     cfg = load_cfg(args.config)
@@ -281,12 +291,12 @@ def main():
     max_steps = 3 if args.smoke else 0
     vq = None
     if args.stage in ("vq", "both"):
-        vq = train_vq(cfg, dev, train, test, out, max_steps)
+        vq = train_vq(cfg, dev, train, test, out, max_steps, args.max_minutes_vq)
     if args.stage in ("tf", "both"):
         if vq is None:
             vq = VQVAE(cfg).to(dev)
             vq.load_state_dict(torch.load(os.path.join(out, "vqvae.pt"), map_location=dev)["model"])
-        tf = train_tf(cfg, dev, vq, train, test, out, max_steps)
+        tf = train_tf(cfg, dev, vq, train, test, out, max_steps, args.max_minutes_tf)
         if args.smoke:
             ids = tf.generate(torch.from_numpy(train.text[:1]).to(dev), torch.from_numpy(train.size[:1]).to(dev))
             shape_logits = vq.decode_codes(ids)[0]

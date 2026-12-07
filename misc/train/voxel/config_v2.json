@@ -31,9 +31,9 @@
     "embed_orient": 8,
     "embed_slot": 8,
     "channels": [
-      80,
-      160,
-      256
+      64,
+      128,
+      192
     ],
     "res_blocks": 2,
     "code_dim": 64,
@@ -55,9 +55,9 @@
     }
   },
   "transformer": {
-    "d_model": 448,
-    "layers": 10,
-    "heads": 7,
+    "d_model": 384,
+    "layers": 8,
+    "heads": 6,
     "ff_mult": 4,
     "dropout": 0.1,
     "decode_steps": 12
@@ -67,13 +67,13 @@
     "batch_tf": 32,
     "lr_vq": 0.0003,
     "lr_tf": 0.0004,
-    "epochs_vq": 40,
-    "epochs_tf": 80,
+    "epochs_vq": 20,
+    "epochs_tf": 50,
     "weight_decay": 0.01,
     "amp": true,
     "workers": 0,
     "seed": 1000,
-    "early_stop_patience": 6,
+    "early_stop_patience": 5,
     "select_vq": [
       "-acc_filled",
       "-acc_orient",
