@@ -53,11 +53,18 @@ def main():
     p.add_argument("--samples", type=int, default=8)
     p.add_argument("--opset", type=int, default=17)
     p.add_argument("--install", default="", help="copy the exported files to this folder (the mod reads config/aibuilder/generator/)")
+    p.add_argument("--voxels", default="", help="voxel data folder for the check samples (default: the run's, or the local default "
+                   "when the run was trained elsewhere, e.g. on Vast.ai)")
     args = p.parse_args()
     run = os.path.join(HERE, args.run)
     vq_ck = torch.load(os.path.join(run, "vqvae.pt"), map_location="cpu")
     tf_ck = torch.load(os.path.join(run, "maskgit.pt"), map_location="cpu")
     cfg = vq_ck["cfg"]
+    local_default = "../../../run/config/aibuilder/training/voxels"
+    if args.voxels:
+        cfg["data"]["voxels_dir"] = args.voxels
+    elif not os.path.isdir(os.path.join(HERE, cfg["data"]["voxels_dir"])):
+        cfg["data"]["voxels_dir"] = local_default  # a cloud run stores its remote path
     vq, tf = VQVAE(cfg).eval(), MaskGIT(cfg).eval()
     vq.load_state_dict(vq_ck["model"])
     tf.load_state_dict(tf_ck["model"])

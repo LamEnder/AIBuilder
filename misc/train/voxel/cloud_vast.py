@@ -171,7 +171,15 @@ def main():
     finally:
         print(f"destroying instance {iid}")
         try:
-            vast("destroy", "instance", str(iid), raw=False)
+            # -y: the CLI asks for confirmation otherwise, reads EOF and aborts with exit code 0
+            vast("destroy", "instance", str(iid), "-y", raw=False)
+            for _ in range(12):  # check that it is really gone
+                if not any(i.get("id") == iid for i in vast("show", "instances")):
+                    break
+                time.sleep(10)
+            else:
+                raise RuntimeError("instance still listed 2 minutes after destroy")
+            print(f"instance {iid} destroyed")
         except Exception as e:  # never leave it running silently
             print(f"!!! could not destroy instance {iid}: {e}\n!!! destroy it at https://cloud.vast.ai/instances/ now")
     user = vast("show", "user")
