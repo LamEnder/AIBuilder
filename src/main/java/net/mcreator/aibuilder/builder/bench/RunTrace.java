@@ -129,8 +129,15 @@ public final class RunTrace {
 			countError("format_invalid");
 	}
 
+	/** The planner answered "build" without a spec, so Java read one from the prompt; later routes get the prefix "spec_from_prompt/". */
+	private boolean specFromPrompt;
+
+	public void specFromPrompt(JsonObject spec) {
+		specFromPrompt = true;
+	}
+
 	public void route(String r) {
-		route = r;
+		route = specFromPrompt ? "spec_from_prompt/" + r : r;
 	}
 
 	public void generated(long ms) {

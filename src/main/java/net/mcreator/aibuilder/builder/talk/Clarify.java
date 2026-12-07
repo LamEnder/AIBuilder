@@ -423,6 +423,66 @@ public final class Clarify {
 		spec.add("footprint", fp);
 	}
 
+	private static final Pattern FLOOR_COUNT = Pattern.compile("\\b(\\d|one|two|three|four)[- ]?(?:story|stories|storey|storeys|floors?|levels?)\\b",
+			Pattern.CASE_INSENSITIVE);
+
+	/**
+	 * A spec from words alone, for a planner answer with action "build" and a "prompt" but no "spec" (fix of 7 Dec 2026: the
+	 * 9B sometimes leaves the spec out; that used to end in "I didn't quite get what to build"). Kind, footprint, floors, roof
+	 * and style come from the same word lists as the questions; redstone words give kind "redstone". Null when the words name
+	 * no kind, size or material at all.
+	 */
+	public static @Nullable JsonObject specFromText(String text) {
+		String a = text == null ? "" : text.toLowerCase(Locale.ROOT);
+		if (a.isBlank())
+			return null;
+		JsonObject spec = new JsonObject();
+		spec.add("style", new JsonObject());
+		spec.add("features", new JsonArray());
+		spec.add("modules", new JsonArray());
+		spec.addProperty("logic", "");
+		spec.addProperty("library", "");
+		if (words("redstone").matcher(a).find() || REDSTONE_ONLY.matcher(a).find() && !KIND.matcher(a).find()) {
+			spec.addProperty("kind", "redstone");
+			setFootprint(spec, 5, 5);
+			spec.addProperty("floors", 1);
+			spec.addProperty("roof", "none");
+			return spec;
+		}
+		Draft d = new Draft(spec, text, text, new ArrayList<>());
+		boolean kind = apply(d, "kind", a);
+		boolean size = SIZE.matcher(a).find();
+		boolean style = STYLE.matcher(a).find();
+		if (!kind && !size && !style)
+			return null;
+		if (!kind)
+			apply(d, "kind", "house");
+		if (size)
+			apply(d, "size", a);
+		if (style)
+			apply(d, "style", a);
+		Matcher f = FLOOR_COUNT.matcher(a);
+		if (f.find()) {
+			String n = f.group(1).toLowerCase(Locale.ROOT);
+			int floors = switch (n) {
+				case "one" -> 1;
+				case "two" -> 2;
+				case "three" -> 3;
+				case "four" -> 4;
+				default -> Integer.parseInt(n);
+			};
+			spec.addProperty("floors", Math.max(1, Math.min(4, floors)));
+		}
+		for (String r : PlannerSpec.ROOFS)
+			if (!r.equals("none") && Pattern.compile("\\b" + r + "\\b").matcher(a).find())
+				spec.addProperty("roof", r);
+		JsonArray features = spec.getAsJsonArray("features");
+		for (String feat : PlannerSpec.FEATURES)
+			if (Pattern.compile("\\b" + feat.replace('_', ' ').replaceAll("s$", "") + "s?\\b").matcher(a).find())
+				features.add(feat);
+		return spec;
+	}
+
 	/** For tests: the questions Jen would ask about these words (field names), without a player. */
 	public static List<String> questionsFor(String said) {
 		List<String> m = missing(said);

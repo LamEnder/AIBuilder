@@ -66,6 +66,19 @@ public final class BuildRouter {
 			return;
 		}
 		if (spec == null) {
+			// the planner said "build" with a prompt but left the spec out: read the spec from the prompt (or the player's words)
+			spec = Clarify.specFromText(text);
+			if (spec == null && !said.equals(text))
+				spec = Clarify.specFromText(said);
+			if (spec != null) {
+				AibuilderMod.LOGGER.info("[AIBuilder] no spec in the planner answer; spec from the prompt: {}", spec);
+				if (trace != null)
+					trace.specFromPrompt(spec);
+				build(player, spec, text, said);
+				return;
+			}
+		}
+		if (spec == null) {
 			route(trace, "no_spec");
 			BuilderManager.say(player, "I didn't quite get what to build. Tell me what it is, e.g. \"a small spruce cabin\" or \"a lamp that's on when lever a is on and b is off\".");
 			return;
@@ -139,10 +152,18 @@ public final class BuildRouter {
 
 	/** Second planner call: the layout of a big build (template, params, part changes). */
 	private static void planLayout(ServerPlayer player, JsonObject spec, String text, String said, @Nullable RunTrace trace) {
+		JenEntity jen = BuilderManager.findOwnedJen(player);
+		int planning = jen == null ? -1 : BuilderManager.startPlanning(jen);
+		if (planning < 0) {
+			BuilderManager.say(player, "I'm busy right now. Say \"jen stop\" first.");
+			return;
+		}
 		BuilderManager.say(player, "That's a big one, let me plan its parts...");
 		List<Message> msgs = List.of(Message.system(Layout.PROMPT), Message.user("The player said: " + said + "\nYour build spec: " + spec));
 		MinecraftServer server = player.level().getServer();
 		LlmClient.complete(msgs, LlmClient.Options.of("layout", Layout.answerSchema()).withMinTokens(Layout.MAX_TOKENS).withTag(trace == null ? null : trace.runId)).whenComplete((call, err) -> server.execute(() -> {
+			if (!BuilderManager.endPlanning(jen, planning))
+				return; // cancelled or undone while planning
 			if (err != null) {
 				Throwable cause = err.getCause() != null ? err.getCause() : err;
 				ModelStatus.reportFailure(server, cause);
@@ -219,10 +240,13 @@ public final class BuildRouter {
 		RunTrace trace = s.trace();
 		List<Message> msgs = List.of(Message.system(PlannerSpec.EDIT_PROMPT),
 				Message.user("Current spec: " + built.spec() + "\nChange: " + instruction));
+		int planning = BuilderManager.startPlanning(jen);
 		BuilderManager.say(player, "Changing it: \"" + LlmClient.truncate(instruction, 80) + "\"...");
 		MinecraftServer server = player.level().getServer();
 		boolean hasLayout = built.spec().has("layout");
 		LlmClient.complete(msgs, LlmClient.Options.of("spec_edit", PlannerSpec.editSchema(hasLayout)).withMinTokens(hasLayout ? Layout.MAX_TOKENS : 0).withTag(trace == null ? null : trace.runId)).whenComplete((call, err) -> server.execute(() -> {
+			if (!BuilderManager.endPlanning(jen, planning))
+				return; // cancelled or undone while planning
 			if (err != null) {
 				Throwable cause = err.getCause() != null ? err.getCause() : err;
 				ModelStatus.reportFailure(server, cause);

@@ -67,10 +67,12 @@ S2 = `runRedstoneTests` (in-world truth-table tests of compiled circuits), S4 = 
   utterances), `action_lenient` (what Jen's forgiving parser would do; utterances), `spec_present`,
   `spec_json`.
 - `route`: where the request went: `library`, `redstone`, `redstone_refused`, `generator`,
-  `no_generator`, `unsupported`, `no_spec`, `no_build` (the planner answered with another action),
+  `no_generator`, `unsupported`, `no_spec` (action build, but no spec and nothing to read one from), `no_build` (the planner
+  answered with another action),
   and for big builds `composed`, `compose_refused` (the layout did not resolve) or `layout_failed` (the layout call
   failed). Edits: `edit_style`, `edit_shape`, `edit_parts` (part edit of a composed build), `edit_nothing`,
-  `edit_refused`, `edit_failed`.
+  `edit_refused`, `edit_failed`. A route starting with `spec_from_prompt/` (e.g. `spec_from_prompt/generator`): the planner
+  answered build without a spec, so Java read one from its prompt (`spec_present` stays 0).
 - Computed plan and build: `plan_valid` (the computed plan passed validation; empty if no plan was made),
   `problems`, `error_types` (`category:count;...`: `format_invalid`, `unknown_block`, `invalid_state`,
   `missing_support`, `size_limit`, `op_error`, `test_spec_error`, `test_failed`, `other`; for utterances

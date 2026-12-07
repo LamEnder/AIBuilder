@@ -49,7 +49,8 @@ public final class TalkManager {
 	private static final Map<UUID, List<String>> FEEDBACK = new ConcurrentHashMap<>();
 	/** Recent conversation per Jen (user/assistant messages). */
 	private static final Map<UUID, Deque<Message>> HISTORY = new ConcurrentHashMap<>();
-	private static final Set<UUID> IN_FLIGHT = ConcurrentHashMap.newKeySet();
+	/** Jen ids with a talk call running, and that call's token (a late answer only releases its own call). */
+	private static final Map<UUID, Object> IN_FLIGHT = new ConcurrentHashMap<>();
 
 	private TalkManager() {
 	}
@@ -87,10 +88,23 @@ public final class TalkManager {
 					+ t + " come\", \"" + t + " stop\", \"" + t + " undo\", \"" + t + " status\".");
 			return;
 		}
-		if (!IN_FLIGHT.add(jenId)) {
+		Object flight = new Object();
+		if (IN_FLIGHT.putIfAbsent(jenId, flight) != null) {
 			BuilderManager.say(player, "One second, I'm still thinking about what you said...");
 			return;
 		}
+		// a build request makes Jen busy (PLANNING) for the whole planner call
+		int planning = -1;
+		if (buildIntent) {
+			planning = BuilderManager.startPlanning(jen);
+			if (planning < 0) {
+				IN_FLIGHT.remove(jenId, flight);
+				BuilderManager.say(player, "I'm busy (" + BuilderManager.session(jen).state().name().toLowerCase(Locale.ROOT)
+						+ "). Say \"" + AIBuilderConfig.get().chatTrigger + " stop\" or use /aibuild cancel first.");
+				return;
+			}
+		}
+		int plan = planning;
 		net.mcreator.aibuilder.builder.bench.RunTrace trace = BuilderManager.session(jen).trace();
 		boolean isolated = trace != null;
 		if (isolated)
@@ -109,13 +123,13 @@ public final class TalkManager {
 		};
 		int estimate = ContextWindow.estimate(build.get());
 		if (!isolated && estimate > TalkMemory.hardLimit())
-			TalkMemory.compact(server, jen, history, estimate, "guard").whenComplete((v, e) -> send(server, player, jen, message, history, build, trace));
+			TalkMemory.compact(server, jen, history, estimate, "guard").whenComplete((v, e) -> send(server, player, jen, message, history, build, trace, flight, plan));
 		else
-			send(server, player, jen, message, history, build, trace);
+			send(server, player, jen, message, history, build, trace, flight, plan);
 	}
 
 	private static void send(MinecraftServer server, ServerPlayer player, JenEntity jen, String message, Deque<Message> history,
-			java.util.function.Supplier<List<Message>> build, net.mcreator.aibuilder.builder.bench.@Nullable RunTrace trace) {
+			java.util.function.Supplier<List<Message>> build, net.mcreator.aibuilder.builder.bench.@Nullable RunTrace trace, Object flight, int planning) {
 		UUID jenId = jen.getUUID();
 		boolean isolated = trace != null;
 		AIBuilderConfig cfg = AIBuilderConfig.get();
@@ -124,7 +138,12 @@ public final class TalkManager {
 			AibuilderMod.LOGGER.info("[AIBuilder] talk memory: dropped the {} oldest turns so the prompt fits {} tokens", dropped, TalkMemory.hardLimit());
 		List<Message> msgs = build.get();
 		LlmClient.complete(msgs, LlmClient.Options.forTalking().withTag(trace == null ? null : trace.runId)).whenComplete((call, err) -> server.execute(() -> {
-			IN_FLIGHT.remove(jenId);
+			IN_FLIGHT.remove(jenId, flight);
+			// a build request that was cancelled or undone while the model was thinking: drop the answer
+			if (planning >= 0 && !BuilderManager.endPlanning(jen, planning)) {
+				AibuilderMod.LOGGER.info("[AIBuilder] dropped a planner answer: the request was cancelled while planning");
+				return;
+			}
 			if (err != null) {
 				Throwable cause = err.getCause() != null ? err.getCause() : err;
 				net.mcreator.aibuilder.builder.llm.ModelStatus.reportFailure(server, cause);
@@ -166,6 +185,11 @@ public final class TalkManager {
 			else if (trace != null)
 				trace.route("no_build");
 		}));
+	}
+
+	/** Lets Jen take a new talk turn although an older call is still running (that request was cancelled). */
+	public static void releaseFlight(UUID jenId) {
+		IN_FLIGHT.remove(jenId);
 	}
 
 	/** Forgets the word-for-word conversation of this Jen (the memory note is cleared separately). */

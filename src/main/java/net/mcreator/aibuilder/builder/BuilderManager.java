@@ -43,7 +43,8 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class BuilderManager {
 	public enum State {
-		IDLE, THINKING, BUILDING, TESTING
+		/** PLANNING: a model call for a build is running (planner, layout or spec edit); nothing is placed yet. */
+		IDLE, PLANNING, THINKING, BUILDING, TESTING
 	}
 
 	public static final class Session {
@@ -504,6 +505,45 @@ public final class BuilderManager {
 		});
 	}
 
+	// ------------------------------------------------------------------ planning (model calls of a build)
+
+	/**
+	 * A build's model call starts: Jen is busy (PLANNING) from now on, so undo, cancel, the benchmark harness and a second
+	 * request all see it (fix of 7 Dec 2026: she used to stay IDLE for the 2-4 s of the call). Returns the token to hand to
+	 * {@link #endPlanning}, or -1 when Jen is busy with something else (nothing changed then).
+	 */
+	public static int startPlanning(JenEntity jen) {
+		Session s = session(jen);
+		if (s.state != State.IDLE)
+			return -1;
+		s.generation++;
+		s.state = State.PLANNING;
+		return s.generation;
+	}
+
+	/**
+	 * The model call of {@code token} answered (or failed): back to IDLE. False when the request was cancelled or replaced in
+	 * the meantime; then the answer must be dropped.
+	 */
+	public static boolean endPlanning(JenEntity jen, int token) {
+		Session s = existingSession(jen);
+		if (s == null || s.generation != token || s.state != State.PLANNING)
+			return false;
+		s.state = State.IDLE;
+		return true;
+	}
+
+	/** Undo or cancel while a build is still being planned: forget the request, keep the last build. */
+	private static boolean dropPlanning(ServerPlayer player, Session s) {
+		if (s.state != State.PLANNING)
+			return false;
+		s.generation++;
+		s.state = State.IDLE;
+		TalkManager.releaseFlight(s.jenId);
+		say(player, "Okay, never mind.");
+		return true;
+	}
+
 	// ------------------------------------------------------------------ player controls
 
 	public static void cancel(ServerPlayer player) {
@@ -513,6 +553,8 @@ public final class BuilderManager {
 			say(player, "I'm not doing anything right now.");
 			return;
 		}
+		if (dropPlanning(player, s))
+			return;
 		s.generation++;
 		if (s.state == State.BUILDING && s.job != null)
 			s.undo.push(s.job.originals()); // so a half-built structure can still be undone
@@ -523,6 +565,8 @@ public final class BuilderManager {
 	public static void undo(ServerPlayer player) {
 		JenEntity jen = findOwnedJen(player);
 		Session s = jen == null ? null : existingSession(jen);
+		if (s != null && dropPlanning(player, s))
+			return; // the build being planned is dropped; the previous build stays
 		if (s == null || s.undo.isEmpty()) {
 			say(player, "There is nothing to undo.");
 			return;
@@ -591,6 +635,7 @@ public final class BuilderManager {
 			return "idle";
 		return switch (s.state) {
 			case IDLE -> s.follow ? "idle and following the player" : "idle and staying in place";
+			case PLANNING -> "planning a build";
 			case THINKING -> "designing a structure";
 			case BUILDING -> s.job == null ? "building" : "building " + s.job.plan.name + " (" + s.job.progressPercent() + "%)";
 			case TESTING -> "testing redstone";
