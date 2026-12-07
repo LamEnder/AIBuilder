@@ -4,7 +4,7 @@
   python train.py --estimate              # parameter counts, measured GPU memory and step time, expected epoch time
   python train.py --stage vq              # real training, stage 1 (unload LM Studio's model first)
   python train.py --stage tf              # stage 2, needs runs/<name>/vqvae.pt
-Checkpoints, metrics.csv and the config used go to train.out_dir. Metrics are measured, never filled in by hand.
+Checkpoints, metrics_vq.csv, metrics_tf.csv and the config used go to train.out_dir. Metrics are measured, never filled in by hand.
 """
 import argparse
 import copy
@@ -40,6 +40,10 @@ def smoke_cfg(cfg):
 
 
 def loader(samples, batch, shuffle, workers):
+    """Training batches follow the per-source sampling weights (data.source_weights); evaluation reads every sample once."""
+    if shuffle and len(samples.weights) and not np.allclose(samples.weights, samples.weights[0]):
+        sampler = torch.utils.data.WeightedRandomSampler(torch.from_numpy(samples.weights), num_samples=len(samples), replacement=True)
+        return torch.utils.data.DataLoader(torch_dataset(samples), batch_size=batch, sampler=sampler, num_workers=workers, drop_last=True)
     return torch.utils.data.DataLoader(torch_dataset(samples), batch_size=batch, shuffle=shuffle, num_workers=workers, drop_last=shuffle)
 
 
@@ -70,7 +74,8 @@ class BestKeeper:
 
     def update(self, epoch, row, model):
         """Adds score/is_best to row and saves checkpoints. Returns True when training should stop."""
-        score = sum(row[f"test_{k}"] for k in self.keys) if self.keys else -epoch
+        # a key with a leading "-" is a score to maximise (an accuracy), the others are minimised (losses)
+        score = sum(-row[f"test_{k[1:]}"] if k.startswith("-") else row[f"test_{k}"] for k in self.keys) if self.keys else -epoch
         improved = self.best is None or score < self.best - 1e-4
         row["select_score"], row["is_best"] = round(score, 4), int(improved)
         state = {"cfg": self.cfg, "model": model.state_dict(), "epoch": epoch, "select_score": score}
@@ -84,7 +89,7 @@ class BestKeeper:
         return bool(self.patience) and self.bad >= self.patience
 
     def finish(self, model, stage):
-        print(f"[{stage}] best epoch {self.best_epoch}, select_score {self.best:.4f} ({' + '.join('test_' + k for k in self.keys)})")
+        print(f"[{stage}] best epoch {self.best_epoch}, select_score {self.best:.4f} ({' + '.join(('minus test_' + k[1:]) if k.startswith('-') else 'test_' + k for k in self.keys)})")
         if self.best_state is not None:
             model.load_state_dict(self.best_state)
 
@@ -133,7 +138,7 @@ def train_vq(cfg, dev, train, test, out, max_steps=0):
                **{f"train_{k}": round(v, 4) for k, v in mean_stats(tr).items()}, **{f"test_{k}": round(v, 4) for k, v in mean_stats(te).items()}}
         stop = keeper.update(epoch, row, model)
         print(row)
-        log_row(os.path.join(out, "metrics.csv"), row)
+        log_row(os.path.join(out, "metrics_vq.csv"), row)
         if stop:
             print(f"[vq] early stop: no improvement for {keeper.patience} epochs")
             break
@@ -187,7 +192,7 @@ def train_tf(cfg, dev, vq, train, test, out, max_steps=0):
                **{f"train_{k}": round(v, 4) for k, v in mean_stats(tr).items()}, **{f"test_{k}": round(v, 4) for k, v in mean_stats(te).items()}}
         stop = keeper.update(epoch, row, model)
         print(row)
-        log_row(os.path.join(out, "metrics.csv"), row)
+        log_row(os.path.join(out, "metrics_tf.csv"), row)
         if stop:
             print(f"[tf] early stop: no improvement for {keeper.patience} epochs")
             break

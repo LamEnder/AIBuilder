@@ -3,7 +3,8 @@
 Two graphs, so the mod can run the MaskGIT decoding loop itself (sampling, guidance, re-masking) in Java:
   maskgit_step.onnx  ids [B, L] int64 (mask id = codebook_size), text [B, T] int64, size [B, 3] int64, cond_drop [B] float (1 = drop)
                      -> logits [B, L, codebook_size]
-  vq_decoder.onnx    codes [B, d, d, d] int64 -> shape, orient, slot [B, G, G, G] int64 (argmax class ids, axes y, z, x)
+  vq_decoder.onnx    codes [B, d, d, d] int64 -> shape, orient, slot[, part] [B, G, G, G] int64 (argmax class ids, axes y, z, x;
+                     part only for models trained with data.part_channel, labels in generator.json "parts")
 plus generator.json (sizes, shape and orientation vocabularies, decode steps, a text-hash check) for the Java side
 (builder/gen/VoxelGenerator). --install copies the three files to the mod's config/aibuilder/generator/.
 
@@ -21,6 +22,7 @@ import torch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python -I leaves the script folder off the path
 
+import quality
 from data import VoxelSamples, text_tokens
 from model import VQVAE, MaskGIT
 
@@ -42,8 +44,7 @@ class Decoder(torch.nn.Module):
         self.vq = vq
 
     def forward(self, codes):
-        s, o, sl = self.vq.decode_codes(codes)
-        return s.argmax(1), o.argmax(1), sl.argmax(1)
+        return tuple(t.argmax(1) for t in self.vq.decode_codes(codes))
 
 
 def main():
@@ -79,9 +80,9 @@ def main():
     torch.onnx.export(step, (ids, text, size, drop), step_path, opset_version=args.opset, dynamo=False,
                       input_names=["ids", "text", "size", "cond_drop"], output_names=["logits"],
                       dynamic_axes={"ids": {0: "b"}, "text": {0: "b"}, "size": {0: "b"}, "cond_drop": {0: "b"}, "logits": {0: "b"}})
+    outs = ["shape", "orient", "slot"] + (["part"] if vq.parts else [])
     torch.onnx.export(dec, (codes,), dec_path, opset_version=args.opset, dynamo=False,
-                      input_names=["codes"], output_names=["shape", "orient", "slot"],
-                      dynamic_axes={"codes": {0: "b"}, "shape": {0: "b"}, "orient": {0: "b"}, "slot": {0: "b"}})
+                      input_names=["codes"], output_names=outs, dynamic_axes={"codes": {0: "b"}, **{k: {0: "b"} for k in outs}})
 
     import onnxruntime as ort
     so = ort.InferenceSession(step_path, providers=["CPUExecutionProvider"])
@@ -95,7 +96,7 @@ def main():
     argmax_agree = float((ref_logits.argmax(-1) == got_logits.argmax(-1)).mean())
     dec_agree = [float((r == g).mean()) for r, g in zip(ref_dec, got_dec)]
     print(f"maskgit_step: max |logit diff| {diff:.2e}, argmax agreement {argmax_agree:.4%} on {b} samples x {L} positions")
-    print(f"vq_decoder:   agreement shape {dec_agree[0]:.4%}, orient {dec_agree[1]:.4%}, slot {dec_agree[2]:.4%}")
+    print("vq_decoder:   agreement " + ", ".join(f"{k} {a:.4%}" for k, a in zip(outs, dec_agree)))
 
     # vocabularies the decoder needs, from the voxel export the model was trained on
     vdir = cfg["data"]["voxels_dir"]
@@ -113,6 +114,7 @@ def main():
         "decode_steps": cfg["transformer"]["decode_steps"], "axes": "decoder outputs are [b, y, z, x]",
         "text_hash": "1 + crc32(utf-8 word) % (text_buckets - 1), words = [a-z0-9]+ of the lower-cased prompt, then tags, unique, 0 = pad",
         "shapes": vocab["shapes"], "orientations": orientations,
+        **({"parts": quality.PARTS} if vq.parts else {}),
         "orientation_note": "orient class ids >= len(orientations) were capped at orient_classes - 1 in training",
         "hash_check": {"prompt": check_cond["prompt"], "extra": check_cond["tags"], "tokens": check_tokens},
         "check": {"max_logit_diff": diff, "argmax_agreement": argmax_agree, "decoder_agreement": dec_agree, "samples": b},

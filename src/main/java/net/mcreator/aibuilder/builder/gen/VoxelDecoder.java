@@ -9,6 +9,8 @@ import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.*;
 
+import net.mcreator.aibuilder.AibuilderMod;
+import net.mcreator.aibuilder.builder.AIBuilderConfig;
 import net.mcreator.aibuilder.builder.train.VoxelExporter.Kind;
 import net.mcreator.aibuilder.builder.train.VoxelExporter.Shape;
 
@@ -53,6 +55,27 @@ public final class VoxelDecoder {
 			}
 		}
 
+		// the requested box as shape names and orientation strings, cleaned up (stairs, floating pieces, furniture indoors)
+		int cells = sx * sy * sz;
+		String[] shapeName = new String[cells], orientStr = new String[cells];
+		int[] slotAt = new int[cells];
+		for (int y = 0; y < sy; y++)
+			for (int z = 0; z < sz; z++)
+				for (int x = 0; x < sx; x++) {
+					int i = g.index(x + ox, y, z + oz), j = (y * sz + z) * sx + x;
+					int sh = g.shape()[i] & 0xff;
+					shapeName[j] = (sh < shapeOf.length ? shapeOf[sh] : Shape.OTHER).name();
+					int o = g.orient()[i];
+					orientStr[j] = o < gen.orientations.size() ? gen.orientations.get(o) : "";
+					slotAt[j] = g.slot()[i] & 0xff;
+				}
+		if (AIBuilderConfig.get().generatorCleanup) {
+			String[] before = shapeName.clone();
+			GridCleanup.Stats st = new GridCleanup(sx, sy, sz, shapeName, orientStr, gen.orientations).run(GridCleanup.DEFAULT_FURNITURE);
+			fillSlots(sx, sy, sz, before, shapeName, slotAt);
+			AibuilderMod.LOGGER.debug("[AIBuilder] Generator clean-up: {}", st);
+		}
+
 		// collect voxels inside the requested box, per slot
 		record Vox(BlockPos pos, Shape shape, String orient, int slot) {
 		}
@@ -61,13 +84,11 @@ public final class VoxelDecoder {
 		for (int y = 0; y < sy; y++)
 			for (int z = 0; z < sz; z++)
 				for (int x = 0; x < sx; x++) {
-					int i = g.index(x + ox, y, z + oz);
-					int sh = g.shape()[i] & 0xff;
-					Shape shape = sh < shapeOf.length ? shapeOf[sh] : Shape.OTHER;
+					int j = (y * sz + z) * sx + x;
+					Shape shape = Shape.valueOf(shapeName[j]);
 					if (shape == Shape.AIR)
 						continue;
-					int o = g.orient()[i];
-					Vox v = new Vox(new BlockPos(x, y, z), shape, o < gen.orientations.size() ? gen.orientations.get(o) : "", g.slot()[i] & 0xff);
+					Vox v = new Vox(new BlockPos(x, y, z), shape, orientStr[j], slotAt[j]);
 					voxels.add(v);
 					bySlot.computeIfAbsent(v.slot, k -> new ArrayList<>()).add(v);
 				}
@@ -159,6 +180,33 @@ public final class VoxelDecoder {
 		}
 		dropped += dropUnsupported(out);
 		return new Result(faceSouth(out), roleOf, dropped);
+	}
+
+	/** Cells the clean-up turned into a wall block or furniture take the material slot of a wall neighbour, or slot 0. */
+	private static void fillSlots(int sx, int sy, int sz, String[] before, String[] after, int[] slot) {
+		int[][] d = {{1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}, {0, 1, 0}, {0, -1, 0}};
+		for (int y = 0; y < sy; y++)
+			for (int z = 0; z < sz; z++)
+				for (int x = 0; x < sx; x++) {
+					int j = (y * sz + z) * sx + x;
+					if (before[j].equals(after[j]))
+						continue;
+					if (after[j].equals("AIR") || !after[j].equals("FULL")) {
+						if (before[j].equals("AIR"))
+							slot[j] = 0; // new furniture: fixed blocks need no material
+						continue;
+					}
+					for (int[] k : d) {
+						int xx = x + k[0], yy = y + k[1], zz = z + k[2];
+						if (xx < 0 || yy < 0 || zz < 0 || xx >= sx || yy >= sy || zz >= sz)
+							continue;
+						int jj = (yy * sz + zz) * sx + xx;
+						if (after[jj].equals("FULL") && before[jj].equals("FULL")) {
+							slot[j] = slot[jj];
+							break;
+						}
+					}
+				}
 	}
 
 	// ------------------------------------------------------------------ blocks

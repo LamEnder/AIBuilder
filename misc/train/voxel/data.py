@@ -13,6 +13,8 @@ import zlib
 
 import numpy as np
 
+import quality
+
 # Natural blocks stripped from the lowest layers when strip_terrain is on (ground that came with a schematic).
 NATURAL = {"grass_block", "dirt", "coarse_dirt", "podzol", "rooted_dirt", "mycelium", "dirt_path", "mud", "sand", "red_sand", "gravel",
            "clay", "snow", "snow_block", "short_grass", "tall_grass", "fern", "large_fern", "dandelion", "poppy", "azure_bluet", "oxeye_daisy",
@@ -53,6 +55,12 @@ def text_tokens(cond, buckets, max_tokens):
     return ids + [0] * (max_tokens - len(ids))
 
 
+def source_weight(group, weights):
+    """Sampling weight by where a build came from: the group prefix before ':' (lib, ver, src, gen...), with src:ca_ split out."""
+    key = "ca" if group.startswith("src:ca_") else group.split(":")[0]
+    return float(weights.get(key, 1.0))
+
+
 def is_test(group, every):
     return zlib.crc32(group.encode()) % every == 0
 
@@ -66,8 +74,11 @@ class VoxelSamples:
         here = os.path.dirname(os.path.abspath(__file__))
         vdir = os.path.normpath(os.path.join(here, d["voxels_dir"]))
         files = files or sorted(glob.glob(os.path.join(vdir, "*.jsonl")))
-        self.grids, self.text, self.size, self.ids, self.groups = [], [], [], [], []
+        self.grids, self.text, self.size, self.ids, self.groups, self.weights = [], [], [], [], [], []
         self.cropped = 0
+        self.dropped = {}  # group -> reason numbers, for builds the quality filter left out
+        rules = d.get("quality")
+        verdict = {}
         for path in files:
             with open(path, encoding="utf-8") as f:
                 for line in f:
@@ -77,7 +88,17 @@ class VoxelSamples:
                     if is_test(o["group"], d["test_every"]) != (split == "test"):
                         continue
                     grid, size, cropped = self._grid(o, cfg)
+                    if rules and not o["group"] in verdict:
+                        q = quality.score(grid[0], [p["block"] for p in o.get("palette") or []])
+                        verdict[o["group"]] = quality.keep(q, rules)
+                        if not verdict[o["group"]]:
+                            self.dropped[o["group"]] = q
+                    if rules and not verdict[o["group"]]:
+                        continue
+                    if d.get("part_channel"):
+                        grid = np.concatenate([grid, quality.parts(grid[0])[None]], axis=0)
                     self.cropped += cropped
+                    self.weights.append(source_weight(o["group"], d.get("source_weights") or {}))
                     self.grids.append(grid)
                     self.size.append(size)
                     self.text.append(text_tokens(o.get("cond") or {}, d["text_buckets"], d["text_tokens"]))
@@ -87,7 +108,8 @@ class VoxelSamples:
                         break
             if limit and len(self.ids) >= limit:
                 break
-        self.grids = np.stack(self.grids) if self.grids else np.zeros((0, 3, g, g, g), np.uint8)
+        self.grids = np.stack(self.grids) if self.grids else np.zeros((0, 4 if d.get("part_channel") else 3, g, g, g), np.uint8)
+        self.weights = np.asarray(self.weights, dtype=np.float64)
         self.text = np.asarray(self.text, dtype=np.int64)
         self.size = np.asarray(self.size, dtype=np.int64)
 
@@ -135,7 +157,8 @@ class VoxelSamples:
         if not len(self):
             return "0 samples"
         filled = (self.grids[:, 0] != 0).mean()
-        return (f"{len(self)} samples from {len(set(self.groups))} builds, {self.cropped} cropped to the grid, "
+        return (f"{len(self)} samples from {len(set(self.groups))} builds ({len(self.dropped)} builds dropped by the quality filter), "
+                f"{self.cropped} cropped to the grid, "
                 f"{filled:.1%} of voxels filled, mean size {self.size.mean(axis=0).round(1).tolist()} (x, y, z)")
 
 

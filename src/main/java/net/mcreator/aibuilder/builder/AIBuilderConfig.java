@@ -71,8 +71,10 @@ public class AIBuilderConfig {
 	public int generatorSteps = 0;
 	/** Classifier-free guidance strength (0 = off). */
 	public double generatorGuidance = 2.0;
-	/** Sampling temperature for the generator's code choices. */
-	public double generatorTemperature = 1.0;
+	/** Sampling temperature for the generator's code choices (0.7 gives fewer stray stairs and more closed houses than 1.0). */
+	public double generatorTemperature = 0.7;
+	/** Clean up generated builds: stray stairs, floating pieces, furniture kept indoors and a basic set placed inside. */
+	public boolean generatorCleanup = true;
 
 	// ---- building ----
 	/** Blocks Jen places per action. */

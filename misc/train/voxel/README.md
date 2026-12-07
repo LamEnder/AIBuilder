@@ -12,7 +12,10 @@ Training runs outside Minecraft, in the conda env `aibuilder` (`D:/lamco/minicon
 | `model.py` | `VQVAE`: embeddings → 3D conv encoder 32³ → 8³ → EMA codebook (512 codes) → decoder with three heads. `MaskGIT`: transformer over the 512 codes plus conditioning tokens; cosine masking; parallel decoding with classifier-free guidance. |
 | `train.py` | `--smoke` (tiny model, CPU, a few steps), `--estimate` (parameter count, measured GPU memory and step time), `--stage vq\|tf\|both` (real training). Writes `runs/<name>/vqvae.pt`, `maskgit.pt`, `metrics.csv`. |
 | `export_onnx.py` | Exports `maskgit_step.onnx` and `vq_decoder.onnx` plus `generator.json` (sizes, the shape and orientation vocabularies from the export's `vocab.json`, and a text-hash check the Java side verifies on load), and checks ONNX Runtime against PyTorch. `--install <dir>` copies the three files there. |
-| `config.json` | Every size and hyperparameter. |
+| `quality.py` | Geometry checks (numpy only): indoor air, floating blocks, furniture touching outdoor air, junk blocks. Gives the quality filter (`data.quality` in the config) and the fourth "part" channel (wall, roof, floor, indoor/outdoor item, opening, indoor air) when `data.part_channel` is on. |
+| `procgen.py` | Procedural houses (closed shells, gable/hip/flat roofs with correct stairs, doors, windows, ladders, furnished rooms) written in the mod's JSONL format to `training/voxels/procgen.jsonl`. `--count 10000`; `--preview` prints layers. |
+| `config.json` | Every size and hyperparameter (voxel-v1). |
+| `config_v2.json` | voxel-v2 demo: quality filter, part channel, per-source sampling weights, extra loss weight on stairs/doors/furniture, checkpoint picked by accuracy and stair recall, bigger VQ-VAE and transformer. Train with `--config config_v2.json`. Metrics go to `metrics_vq.csv` and `metrics_tf.csv`. |
 
 Typical run (unload LM Studio's model first, so the GPU is free):
 

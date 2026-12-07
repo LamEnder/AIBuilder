@@ -74,7 +74,17 @@ class VQVAE(nn.Module):
         self.emb_shape = nn.Embedding(d["shape_classes"], v["embed_shape"])
         self.emb_orient = nn.Embedding(d["orient_classes"], v["embed_orient"])
         self.emb_slot = nn.Embedding(d["slot_classes"], v["embed_slot"])
+        self.parts = d.get("part_channel", False)  # fourth channel: part label (quality.PARTS)
         c_in = v["embed_shape"] + v["embed_orient"] + v["embed_slot"]
+        if self.parts:
+            self.emb_part = nn.Embedding(d["part_classes"], v.get("embed_part", 8))
+            c_in += v.get("embed_part", 8)
+        # optional extra loss weight per shape class on filled voxels, e.g. {"STAIRS": 3}
+        w = torch.ones(d["shape_classes"])
+        from quality import S as SHAPE_ID
+        for name, k in (v.get("shape_weights") or {}).items():
+            w[SHAPE_ID[name]] = k
+        self.register_buffer("shape_w", w, persistent=False)
         c1, c2, c3 = v["channels"]
         rb = v["res_blocks"]
         self.encoder = nn.Sequential(
@@ -91,9 +101,18 @@ class VQVAE(nn.Module):
         self.head_shape = nn.Conv3d(c1, d["shape_classes"], 1)
         self.head_orient = nn.Conv3d(c1, d["orient_classes"], 1)
         self.head_slot = nn.Conv3d(c1, d["slot_classes"], 1)
+        if self.parts:
+            self.head_part = nn.Conv3d(c1, d["part_classes"], 1)
+
+    def heads(self, h):
+        out = (self.head_shape(h), self.head_orient(h), self.head_slot(h))
+        return out + (self.head_part(h),) if self.parts else out
 
     def embed(self, grid):
-        x = torch.cat([self.emb_shape(grid[:, 0]), self.emb_orient(grid[:, 1]), self.emb_slot(grid[:, 2])], dim=-1)
+        e = [self.emb_shape(grid[:, 0]), self.emb_orient(grid[:, 1]), self.emb_slot(grid[:, 2])]
+        if self.parts:
+            e.append(self.emb_part(grid[:, 3]))
+        x = torch.cat(e, dim=-1)
         return x.permute(0, 4, 1, 2, 3).contiguous()
 
     def encode(self, grid):
@@ -101,26 +120,28 @@ class VQVAE(nn.Module):
         return self.quant.codes(self.encoder(self.embed(grid)))
 
     def decode_codes(self, ids):
-        """code ids [B, d, d, d] -> logits (shape, orient, slot), each [B, C, G, G, G]."""
-        h = self.decoder(self.quant.lookup(ids))
-        return self.head_shape(h), self.head_orient(h), self.head_slot(h)
+        """code ids [B, d, d, d] -> logits (shape, orient, slot[, part]), each [B, C, G, G, G]."""
+        return self.heads(self.decoder(self.quant.lookup(ids)))
 
     def forward(self, grid):
         q, ids, commit = self.quant(self.encoder(self.embed(grid)))
-        h = self.decoder(q)
-        return (self.head_shape(h), self.head_orient(h), self.head_slot(h)), ids, commit
+        return self.heads(self.decoder(q)), ids, commit
 
     def loss(self, grid):
-        (ls, lo, lsl), ids, commit = self(grid)
+        logits, ids, commit = self(grid)
+        ls, lo, lsl = logits[:3]
         air_w = self.cfg["vqvae"]["air_weight"]
         filled = (grid[:, 0] != 0).float()
-        w = air_w + (1 - air_w) * filled  # air dominates the grid; weight filled voxels up
+        w = (air_w + (1 - air_w) * filled) * self.shape_w[grid[:, 0]]  # air dominates the grid; weight filled voxels (and rare shapes) up
         ce_shape = (F.cross_entropy(ls, grid[:, 0], reduction="none") * w).sum() / w.sum()
         # orientation and slot only matter where there is a block
         denom = filled.sum().clamp(min=1)
         ce_orient = (F.cross_entropy(lo, grid[:, 1], reduction="none") * filled).sum() / denom
         ce_slot = (F.cross_entropy(lsl, grid[:, 2], reduction="none") * filled).sum() / denom
         loss = ce_shape + 0.5 * ce_orient + 0.5 * ce_slot + self.cfg["vqvae"]["commitment"] * commit
+        if self.parts:
+            ce_part = F.cross_entropy(logits[3], grid[:, 3])
+            loss = loss + self.cfg["vqvae"].get("part_weight", 0.5) * ce_part
         with torch.no_grad():
             pred = ls.argmax(1)
             stats = {
@@ -131,6 +152,12 @@ class VQVAE(nn.Module):
                 "iou": (((pred != 0) & (grid[:, 0] != 0)).sum() / ((pred != 0) | (grid[:, 0] != 0)).sum().clamp(min=1)).item(),
                 "codes_used": ids.unique().numel(),
             }
+            st = grid[:, 0] == 1  # stairs: recall and precision, the noisiest class
+            stats["stairs_recall"] = ((pred == 1) & st).sum().item() / max(st.sum().item(), 1)
+            stats["stairs_precision"] = ((pred == 1) & st).sum().item() / max((pred == 1).sum().item(), 1)
+            if self.parts:
+                stats["ce_part"] = ce_part.item()
+                stats["acc_part"] = (logits[3].argmax(1) == grid[:, 3]).float().mean().item()
         return loss, stats
 
 
