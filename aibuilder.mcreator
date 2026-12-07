@@ -52,7 +52,9 @@
     "requiredMods": [],
     "dependencies": [],
     "dependants": [],
-    "mcreatorDependencies": [],
+    "mcreatorDependencies": [
+      "aibuilder_onnxruntime"
+    ],
     "currentGenerator": "neoforge-26.1.2",
     "modElementsPackage": "net.mcreator.aibuilder"
   },

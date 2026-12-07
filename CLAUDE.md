@@ -42,7 +42,13 @@ MCreator owns some files and rewrites them whenever an element's code is unlocke
     - suffocation and drowning immunity come from `LivingIncomingDamageEvent`
   - A renderer registered at `EventPriority.LOWEST` replaces MCreator's: `builder/client/JenSlimRenderer`
     gives Jen the slim (Alex) model.
-- Custom Gradle code goes in `mcreator.gradle`, which `build.gradle` applies. Never put it in `build.gradle`.
+- Custom Gradle code: `build.gradle` applies `mcreator.gradle`, but MCreator rewrites `mcreator.gradle` before every
+  Gradle task it runs, from the workspace's enabled external APIs (`GradleUtils.updateMCreatorBuildFile`). So the
+  real source is the MCreator plugin `misc/mcreator-plugin/aibuilder-deps/` (API `aibuilder_onnxruntime`, enabled in
+  `aibuilder.mcreator` → `mcreatorDependencies`). Change its `apis/*.yaml`, copy the plugin folder to
+  `%USERPROFILE%\.mcreator\plugins\`, and write the same text into `mcreator.gradle` (block + two newlines) so CLI
+  builds match. Never put custom code in `build.gradle`. If `mcreator.gradle` turns up empty, the plugin is missing
+  from MCreator or the API is not ticked in Workspace settings → External APIs.
 - The Jen skin is named in two places: `elements/Jen.mod.json` (MCreator) and `JenSlimRenderer.TEXTURE`.
   If it changes in one place, change the other too.
 - If the user unlocks the Jen element's code, compare the generated files with what we expect before
@@ -80,7 +86,7 @@ then repaints (`Mode.OVERLAY`, style only, same seed) or regenerates (`Mode.REPL
 
 - `gen/` (post-study): `VoxelGenerator` runs the trained voxel model (ONNX Runtime, files in `config/aibuilder/generator/`),
   `VoxelDecoder` maps slots to blocks with a style palette, `GeneratedBuild` makes plan JSON with a `generate` op (planner specs,
-  offline builds, `/aibuild generate`). ONNX Runtime is added in `mcreator.gradle` (jarJar). After changing `mcreator.gradle`, delete
+  offline builds, `/aibuild generate`). ONNX Runtime is added in `mcreator.gradle` (jarJar; source: the MCreator plugin above). After changing `mcreator.gradle`, delete
   `.gradle/configuration-cache/`: the configuration cache does not notice changes to that file.
 - Big builds (post-study, `gen/Layout`, `gen/ComposedBuild`): `Layout.isBig` (a footprint side > 32, or castle/village/manor/... words) →
   a second call (kind `layout`, `Layout.PROMPT`) returns `{template, params, parts}` changes by part id, never coordinates. Java resolves

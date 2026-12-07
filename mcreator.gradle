@@ -1,4 +1,5 @@
-// Custom Gradle code (applied by build.gradle, which MCreator owns).
+// Custom Gradle code. MCreator writes this file from the enabled external APIs
+// (plugin misc/mcreator-plugin/aibuilder-deps); edit the plugin, not this file.
 
 dependencies {
     // ONNX Runtime for the voxel generator (roadmap Phase C, builder/gen/). The CPU build carries its own
@@ -10,3 +11,5 @@ dependencies {
         }
     }
 }
+
+

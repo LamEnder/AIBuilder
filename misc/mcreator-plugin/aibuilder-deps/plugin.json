@@ -1,0 +1,11 @@
+{
+  "id": "aibuilder-deps",
+  "weight": 10,
+  "supportedversions": [2026002, 202600233518],
+  "info": {
+    "name": "AIBuilder build dependencies",
+    "description": "External API 'AIBuilder ONNX Runtime': MCreator writes its Gradle block into mcreator.gradle when the API is enabled in the workspace.",
+    "author": "AIBuilder",
+    "version": "1.0"
+  }
+}

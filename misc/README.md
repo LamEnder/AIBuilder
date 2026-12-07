@@ -27,6 +27,9 @@ State of the project on 9 Nov 2026: work in progress, open items, decisions made
 ## train/voxel/  (roadmap Phase C: the voxel generator, PyTorch, conda env `aibuilder`)
 See `train/voxel/README.md`. `fetch_hf.py` (download buildings from Hugging Face), `fetch_craftassist.py` (convert the CraftAssist house dataset), `data.py` (loader for `training/voxels/*.jsonl`), `model.py` (3D VQ-VAE + MaskGIT transformer), `train.py` (`--smoke`, `--estimate`, training), `export_onnx.py` (ONNX export and check; `--install` copies the model to `run/config/aibuilder/generator/` for the mod's `builder/gen/`), `config.json`. `cache/` and `runs/` are local only.
 
+## mcreator-plugin/aibuilder-deps/  (MCreator plugin, 7 Dec 2026)
+Defines the external API `aibuilder_onnxruntime` (the ONNX Runtime Gradle block). MCreator rewrites `mcreator.gradle` from the enabled APIs before every Gradle task, so custom Gradle code must live here. Install by copying the folder to `%USERPROFILE%\.mcreator\plugins\`; the API is enabled in `aibuilder.mcreator` (`mcreatorDependencies`).
+
 ## updates/  (code update packages, unzip over the project root to apply)
 | File | What it is | Status |
 |------|------------|--------|

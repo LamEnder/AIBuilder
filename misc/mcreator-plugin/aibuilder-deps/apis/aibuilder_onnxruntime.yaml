@@ -1,0 +1,18 @@
+name: AIBuilder ONNX Runtime
+
+neoforge-26.1.2:
+  required_when_enabled: false
+  gradle: |
+    // Custom Gradle code. MCreator writes this file from the enabled external APIs
+    // (plugin misc/mcreator-plugin/aibuilder-deps); edit the plugin, not this file.
+
+    dependencies {
+        // ONNX Runtime for the voxel generator (roadmap Phase C, builder/gen/). The CPU build carries its own
+        // native libraries for Windows, Linux and macOS (about 56 MB). jarJar puts it inside the mod jar.
+        jarJar(implementation("com.microsoft.onnxruntime:onnxruntime")) {
+            version {
+                strictly '[1.32.0,2.0)'
+                prefer '1.32.0'
+            }
+        }
+    }
