@@ -78,6 +78,8 @@ public class AIBuilderConfig {
 	 * "shape_bias" input (export_onnx.py since voxel-v2b); older decoders ignore it.
 	 */
 	public double generatorStairBias = 1.0;
+	/** For pool / fountain / pond requests: fill the largest open-top basin of the generated build with water. */
+	public boolean generatorPoolFill = true;
 	/** Clean up generated builds: stray stairs, floating pieces, furniture kept indoors and a basic set placed inside. */
 	public boolean generatorCleanup = true;
 

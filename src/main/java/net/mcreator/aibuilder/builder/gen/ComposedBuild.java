@@ -233,7 +233,7 @@ public final class ComposedBuild {
 			} catch (ai.onnxruntime.OrtException ex) {
 				throw new IllegalArgumentException("the voxel generator failed on " + id + ": " + ex.getMessage());
 			}
-			VoxelDecoder.Result r = VoxelDecoder.decode(gen, grid, req.sx(), req.sy(), req.sz(), style);
+			VoxelDecoder.Result r = VoxelDecoder.decode(gen, grid, req.sx(), req.sy(), req.sz(), style, VoxelDecoder.wantsWater(req.prompt(), req.words()));
 			if (r.blocks().isEmpty())
 				continue;
 			int rot = p.has("rotation") ? p.get("rotation").getAsInt() : 0;

@@ -22,15 +22,36 @@ import java.util.*;
  * Turns a generated grid (shape / orientation / slot classes) into blocks in the plan frame (+x east, +z south, front = south, y = 0 ground).
  * Material slots get a role from their geometry (the same rules VoxelExporter uses: roof, floor, frame, glass, wall, accent) and the role's
  * block comes from the style palette; each shape then picks that material's variant (oak_planks + stairs -> oak_stairs).
- * Fixed shapes get a default block (torch, lantern, chest...). Redstone, plants, liquids and unknown blocks are left out.
+ * Fixed shapes get a default block (torch, lantern, chest...). Liquids become water where they are contained (a floor below and blocks
+ * or water on all four sides inside the box); redstone, plants and unknown blocks are left out.
  */
 public final class VoxelDecoder {
 	public static final List<String> ROLES = List.of("wall", "roof", "floor", "frame", "glass", "accent");
+	/** Empty cells added around the requested box before the clean-up (room for entrance steps). */
+	public static final int PAD = 3;
 	private static final Map<String, String> DEFAULT_STYLE = Map.of("wall", "oak_planks", "roof", "spruce_planks", "floor", "spruce_planks",
 			"frame", "oak_log", "glass", "glass", "accent", "cobblestone");
 	private static final String[] MATERIAL_SUFFIXES = {"_stairs", "_slab", "_fence_gate", "_fence", "_wall", "_trapdoor", "_door", "_pane", "_carpet", "_sign"};
 
 	private VoxelDecoder() {
+	}
+
+	/** Words that ask for water: pools, fountains, ponds (the decoder then fills the largest open-top basin, see generatorPoolFill). */
+	public static final java.util.regex.Pattern WATER_WORDS = java.util.regex.Pattern.compile(
+			"\\b(pool|pools|swimming|fountain|fountains|pond|ponds|basin|moat|aquarium|bath|water)\\b");
+
+	/** True if a generator request asks for water. */
+	public static boolean wantsWater(String prompt, List<String> words) {
+		if (WATER_WORDS.matcher(prompt.toLowerCase(Locale.ROOT)).find())
+			return true;
+		for (String w : words)
+			if (WATER_WORDS.matcher(w.toLowerCase(Locale.ROOT)).find())
+				return true;
+		return false;
+	}
+
+	public static Result decode(VoxelGenerator gen, VoxelGenerator.Grid g, int sx, int sy, int sz, Map<String, String> style) {
+		return decode(gen, g, sx, sy, sz, style, false);
 	}
 
 	/** The result: blocks keyed by position (minimum corner at 0,0,0), plus what each slot became. */
@@ -39,8 +60,9 @@ public final class VoxelDecoder {
 
 	/**
 	 * @param style role -> block id (any of wall, roof, floor, frame, glass, accent, bed); missing roles use defaults.
+	 * @param water the request asks for water (pool, fountain): with generatorPoolFill the largest open-top basin is filled
 	 */
-	public static Result decode(VoxelGenerator gen, VoxelGenerator.Grid g, int sx, int sy, int sz, Map<String, String> style) {
+	public static Result decode(VoxelGenerator gen, VoxelGenerator.Grid g, int sx, int sy, int sz, Map<String, String> style, boolean water) {
 		int G = g.size();
 		sx = Math.max(1, Math.min(G, sx));
 		sy = Math.max(1, Math.min(G, sy));
@@ -55,23 +77,36 @@ public final class VoxelDecoder {
 			}
 		}
 
-		// the requested box as shape names and orientation strings, cleaned up (stairs, floating pieces, furniture indoors)
-		int cells = sx * sy * sz;
+		// the requested box as shape names and orientation strings, cleaned up (stairs, floating pieces, furniture indoors), with PAD empty
+		// cells around it so the clean-up has room for entrance steps (positions are re-anchored at the end anyway)
+		int bx = sx + 2 * PAD, bz = sz + 2 * PAD;
+		int cells = bx * sy * bz;
 		String[] shapeName = new String[cells], orientStr = new String[cells];
 		int[] slotAt = new int[cells];
+		Arrays.fill(shapeName, "AIR");
+		Arrays.fill(orientStr, "");
 		for (int y = 0; y < sy; y++)
 			for (int z = 0; z < sz; z++)
 				for (int x = 0; x < sx; x++) {
-					int i = g.index(x + ox, y, z + oz), j = (y * sz + z) * sx + x;
+					int i = g.index(x + ox, y, z + oz), j = (y * bz + z + PAD) * bx + x + PAD;
 					int sh = g.shape()[i] & 0xff;
 					shapeName[j] = (sh < shapeOf.length ? shapeOf[sh] : Shape.OTHER).name();
 					int o = g.orient()[i];
 					orientStr[j] = o < gen.orientations.size() ? gen.orientations.get(o) : "";
 					slotAt[j] = g.slot()[i] & 0xff;
 				}
-		if (AIBuilderConfig.get().generatorCleanup) {
+		sx = bx;
+		sz = bz;
+		AIBuilderConfig cfg = AIBuilderConfig.get();
+		boolean fill = water && cfg.generatorPoolFill;
+		if (cfg.generatorCleanup || fill) {
 			String[] before = shapeName.clone();
-			GridCleanup.Stats st = new GridCleanup(sx, sy, sz, shapeName, orientStr, gen.orientations).run(GridCleanup.DEFAULT_FURNITURE);
+			GridCleanup gc = new GridCleanup(sx, sy, sz, shapeName, orientStr, gen.orientations);
+			GridCleanup.Stats st;
+			if (fill)
+				st = gc.runWater(); // a pool: no entrance, furniture or ladders
+			else
+				st = gc.run(GridCleanup.DEFAULT_FURNITURE);
 			fillSlots(sx, sy, sz, before, shapeName, slotAt);
 			AibuilderMod.LOGGER.debug("[AIBuilder] Generator clean-up: {}", st);
 		}
@@ -80,6 +115,7 @@ public final class VoxelDecoder {
 		record Vox(BlockPos pos, Shape shape, String orient, int slot) {
 		}
 		List<Vox> voxels = new ArrayList<>();
+		List<BlockPos> liquids = new ArrayList<>();
 		Map<Integer, List<Vox>> bySlot = new TreeMap<>();
 		for (int y = 0; y < sy; y++)
 			for (int z = 0; z < sz; z++)
@@ -88,6 +124,10 @@ public final class VoxelDecoder {
 					Shape shape = Shape.valueOf(shapeName[j]);
 					if (shape == Shape.AIR)
 						continue;
+					if (shape == Shape.LIQUID) {
+						liquids.add(new BlockPos(x, y, z));
+						continue;
+					}
 					Vox v = new Vox(new BlockPos(x, y, z), shape, orientStr[j], slotAt[j]);
 					voxels.add(v);
 					bySlot.computeIfAbsent(v.slot, k -> new ArrayList<>()).add(v);
@@ -179,7 +219,43 @@ public final class VoxelDecoder {
 			}
 		}
 		dropped += dropUnsupported(out);
+		// water last, and only where it stays put
+		Set<BlockPos> wet = containedWater(out, liquids, sx, sz);
+		dropped += liquids.size() - wet.size();
+		BlockState waterState = Blocks.WATER.defaultBlockState();
+		for (BlockPos p : liquids)
+			if (wet.contains(p))
+				out.put(p, waterState);
 		return new Result(faceSouth(out), roleOf, dropped);
+	}
+
+	/** Liquid cells that have a floor (the ground, a sturdy block or water) below and a sturdy block or water on each side inside the box. */
+	static Set<BlockPos> containedWater(Map<BlockPos, BlockState> solid, List<BlockPos> liquids, int sx, int sz) {
+		Set<BlockPos> wet = new HashSet<>(liquids);
+		boolean changed = true;
+		while (changed) {
+			changed = false;
+			Iterator<BlockPos> it = wet.iterator();
+			while (it.hasNext()) {
+				BlockPos p = it.next();
+				boolean ok = p.getY() == 0 || wet.contains(p.below()) || holds(solid.get(p.below()), Direction.UP);
+				for (Direction d : Direction.Plane.HORIZONTAL) {
+					if (!ok)
+						break;
+					BlockPos n = p.relative(d);
+					ok = n.getX() >= 0 && n.getZ() >= 0 && n.getX() < sx && n.getZ() < sz && (wet.contains(n) || holds(solid.get(n), d.getOpposite()));
+				}
+				if (!ok) {
+					it.remove();
+					changed = true;
+				}
+			}
+		}
+		return wet;
+	}
+
+	private static boolean holds(@Nullable BlockState s, Direction face) {
+		return s != null && s.isFaceSturdy(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, face);
 	}
 
 	/** Cells the clean-up turned into a wall block or furniture take the material slot of a wall neighbour, or slot 0. */

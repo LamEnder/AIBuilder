@@ -27,6 +27,17 @@ public final class GeneratedBuild {
 
 	private static final java.util.regex.Pattern FLOORS = java.util.regex.Pattern.compile("\\b(one|two|three|four|single|double|[1-4])[ -]?(story|storey|stories|floors?|level)\\b");
 
+	/** Pools, fountains and ponds: the planner has no kind for them (it picks "shelter" or "other"). */
+	private static final java.util.regex.Pattern POOL_WORDS = java.util.regex.Pattern.compile("\\b(pool|pools|swimming|fountain|fountains|pond|ponds|basin|moat)\\b");
+	/** Kinds that steer the generator toward a house; dropped for a pool request. */
+	private static final Set<String> HOUSE_KINDS = Set.of("house", "cabin", "cottage", "shelter", "other", "barn", "shop");
+
+	/** The pool word in the text ("pool", "fountain"...), or null. */
+	static @Nullable String poolWord(String text) {
+		java.util.regex.Matcher m = POOL_WORDS.matcher(text.toLowerCase(Locale.ROOT));
+		return m.find() ? m.group(1).replaceAll("s$", "").replace("swimming", "pool") : null;
+	}
+
 	/** For an offline build (no planner): true if the generator is installed and the text names no redstone. */
 	public static boolean suitsText(String text) {
 		if (!VoxelGenerator.available())
@@ -65,13 +76,22 @@ public final class GeneratedBuild {
 					sy = Math.max(sy, 2 * Math.max(sx, sz));
 				break;
 			}
-		return plan(words.isEmpty() ? "generated build" : "generated " + words.get(0), text, words, sx, sy, sz, Map.of(), seed);
+		String pool = poolWord(t);
+		if (pool != null) { // conditioning like the water builds in training; low unless a size was given
+			words.removeIf(HOUSE_KINDS::contains);
+			words.add(0, "water");
+			words.add(pool);
+			if (!SIZE.matcher(t).find())
+				sy = pool.equals("fountain") ? 5 : 4;
+		}
+		return plan(words.isEmpty() ? "generated build" : "generated " + (pool != null ? pool : words.get(0)), text, words, sx, sy, sz, Map.of(), seed);
 	}
 
 	/** Plan JSON for a planner spec (one generated build). text is the player's words (or the spec's description). */
 	public static String fromSpec(JsonObject spec, String text, long seed) {
 		JsonObject op = generateOp(spec, text, seed);
-		String name = str(spec, "kind").isEmpty() ? "generated build" : "generated " + str(spec, "kind");
+		String pool = poolWord(text);
+		String name = pool != null ? "generated " + pool : str(spec, "kind").isEmpty() ? "generated build" : "generated " + str(spec, "kind");
 		return wrap(name, text, op);
 	}
 
@@ -107,6 +127,17 @@ public final class GeneratedBuild {
 				if (w != null && !words.contains(w))
 					words.add(w);
 			}
+		String pool = poolWord(prompt);
+		if (pool != null) { // a pool or fountain: water conditioning, low, big enough for a rim around the water
+			words.removeIf(HOUSE_KINDS::contains);
+			words.remove("gable");
+			words.remove("flat");
+			words.add(0, "water");
+			words.add(pool);
+			sy = pool.equals("fountain") ? 5 : 4;
+			fx = Math.max(fx, 6);
+			fz = Math.max(fz, 6);
+		}
 		Map<String, String> style = new LinkedHashMap<>();
 		if (spec.has("style") && spec.get("style").isJsonObject())
 			for (Map.Entry<String, JsonElement> e : spec.getAsJsonObject("style").entrySet())
