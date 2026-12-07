@@ -14,8 +14,8 @@ import java.util.Set;
  * Plain Java with no Minecraft types, so it can be tested on its own (see misc/train/voxel/cleanup_test/).
  * <ol>
  * <li>Stairs and slabs that sit inside a wall become part of the wall; stairs that are not part of a roof, a staircase,
- * a trim line or an eave are removed (or filled in when they sit in a wall line). Roof stairs are turned to climb
- * toward the block that rises next to them.</li>
+ * a trim line or an eave are removed (or filled in when they sit in a wall line). Open stairs (roofs, staircases,
+ * door steps) are turned to climb toward the one side that rises next to them, or else to their roof row's facing.</li>
  * <li>Pieces not connected to the lowest layer are removed.</li>
  * <li>Beds, chests and workstations that touch outdoor air are removed (repeated, since removing one can open another).</li>
  * <li>A small furnisher puts a bed, a chest, a crafting table, a furnace and a lantern on indoor floor cells along a wall,
@@ -158,7 +158,7 @@ public final class GridCleanup {
 			boolean roof = !covered && y >= y0 + (y1 - y0) * 0.4;
 			boolean eave = covered && o.contains("half=top") && sideSolid;
 			if ((roof && (run > 0 || step)) || (!covered && (step || run >= 2)) || eave) {
-				if (roof && !o.contains("half=top"))
+				if (!covered && !o.contains("half=top"))
 					turnRoofStair(x, y, z, o);
 				continue;
 			}
@@ -172,24 +172,50 @@ public final class GridCleanup {
 		}
 	}
 
-	/** A roof stair climbs toward the one side where the roof continues upward. */
+	/**
+	 * An open stair (roof, staircase, door step) climbs toward the one side where something continues one block higher.
+	 * When no single side does, it takes the facing most of its stair neighbours in the same layer share (a roof row).
+	 */
 	private void turnRoofStair(int x, int y, int z, String o) {
 		String up = null;
 		int n = 0;
 		for (int i = 0; i < 4; i++) {
 			int dz = DZX[i][0], dx = DZX[i][1];
-			if (filled(x + dx, y + 1, z + dz) && filled(x + dx, y, z + dz)) {
+			if (filled(x + dx, y + 1, z + dz)) {
 				up = DIRS[i];
 				n++;
 			}
 		}
-		if (n != 1)
-			return;
+		if (n != 1) {
+			up = rowFacing(x, y, z);
+			if (up == null)
+				return;
+		}
 		String want = "facing=" + up + ",half=bottom";
 		if (orients.contains(want) && !want.equals(o)) {
 			orient[idx(x, y, z)] = want;
 			stats.stairsTurned++;
 		}
+	}
+
+	/** The facing at least two of the stair's same-layer stair neighbours share, or null. */
+	private String rowFacing(int x, int y, int z) {
+		Map<String, Integer> votes = new LinkedHashMap<>();
+		for (int[] d : DZX) {
+			int xx = x + d[1], zz = z + d[0];
+			if (!at(xx, y, zz).equals("STAIRS"))
+				continue;
+			String o = orient[idx(xx, y, zz)];
+			if (o.contains("half=top"))
+				continue;
+			for (String dir : DIRS)
+				if (o.contains("facing=" + dir))
+					votes.merge(dir, 1, Integer::sum);
+		}
+		for (Map.Entry<String, Integer> e : votes.entrySet())
+			if (e.getValue() >= 2)
+				return e.getKey();
+		return null;
 	}
 
 	// ------------------------------------------------------------------ 2. floating pieces
