@@ -71,8 +71,13 @@ public class AIBuilderConfig {
 	public int generatorSteps = 0;
 	/** Classifier-free guidance strength (0 = off). */
 	public double generatorGuidance = 2.0;
-	/** Sampling temperature for the generator's code choices (0.7 gives fewer stray stairs and more closed houses than 1.0). */
-	public double generatorTemperature = 0.7;
+	/** Sampling temperature for the generator's code choices (0.5 with guidance 2: best stair/furniture balance in the voxel-v2b sweep). */
+	public double generatorTemperature = 0.5;
+	/**
+	 * Subtracted from the STAIRS and SLAB shape logits before the decoder's argmax (0 = off). Needs a vq_decoder.onnx with a
+	 * "shape_bias" input (export_onnx.py since voxel-v2b); older decoders ignore it.
+	 */
+	public double generatorStairBias = 1.0;
 	/** Clean up generated builds: stray stairs, floating pieces, furniture kept indoors and a basic set placed inside. */
 	public boolean generatorCleanup = true;
 

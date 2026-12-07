@@ -3,7 +3,7 @@
 Two graphs, so the mod can run the MaskGIT decoding loop itself (sampling, guidance, re-masking) in Java:
   maskgit_step.onnx  ids [B, L] int64 (mask id = codebook_size), text [B, T] int64, size [B, 3] int64, cond_drop [B] float (1 = drop)
                      -> logits [B, L, codebook_size]
-  vq_decoder.onnx    codes [B, d, d, d] int64 -> shape, orient, slot[, part] [B, G, G, G] int64 (argmax class ids, axes y, z, x;
+  vq_decoder.onnx    codes [B, d, d, d] int64, shape_bias [shape_classes] float (added to the shape logits) -> shape, orient, slot[, part] [B, G, G, G] int64 (argmax class ids, axes y, z, x;
                      part only for models trained with data.part_channel, labels in generator.json "parts")
 plus generator.json (sizes, shape and orientation vocabularies, decode steps, a text-hash check) for the Java side
 (builder/gen/VoxelGenerator). --install copies the three files to the mod's config/aibuilder/generator/.
@@ -43,8 +43,11 @@ class Decoder(torch.nn.Module):
         super().__init__()
         self.vq = vq
 
-    def forward(self, codes):
-        return tuple(t.argmax(1) for t in self.vq.decode_codes(codes))
+    def forward(self, codes, shape_bias):
+        # shape_bias [shape_classes] is added to the shape logits before argmax (the mod passes -b on STAIRS and SLAB)
+        out = list(self.vq.decode_codes(codes))
+        out[0] = out[0] + shape_bias.view(1, -1, 1, 1, 1)
+        return tuple(t.argmax(1) for t in out)
 
 
 def main():
@@ -88,17 +91,19 @@ def main():
                       input_names=["ids", "text", "size", "cond_drop"], output_names=["logits"],
                       dynamic_axes={"ids": {0: "b"}, "text": {0: "b"}, "size": {0: "b"}, "cond_drop": {0: "b"}, "logits": {0: "b"}})
     outs = ["shape", "orient", "slot"] + (["part"] if vq.parts else [])
-    torch.onnx.export(dec, (codes,), dec_path, opset_version=args.opset, dynamo=False,
-                      input_names=["codes"], output_names=outs, dynamic_axes={"codes": {0: "b"}, **{k: {0: "b"} for k in outs}})
+    bias = torch.zeros(cfg["data"]["shape_classes"])
+    bias[quality.S["STAIRS"]] = bias[quality.S["SLAB"]] = -1.0  # check with the bias the mod uses by default
+    torch.onnx.export(dec, (codes, bias), dec_path, opset_version=args.opset, dynamo=False,
+                      input_names=["codes", "shape_bias"], output_names=outs, dynamic_axes={"codes": {0: "b"}, **{k: {0: "b"} for k in outs}})
 
     import onnxruntime as ort
     so = ort.InferenceSession(step_path, providers=["CPUExecutionProvider"])
     sd = ort.InferenceSession(dec_path, providers=["CPUExecutionProvider"])
     with torch.no_grad():
         ref_logits = step(ids, text, size, drop).numpy()
-        ref_dec = [t.numpy() for t in dec(codes)]
+        ref_dec = [t.numpy() for t in dec(codes, bias)]
     got_logits = so.run(None, {"ids": ids.numpy(), "text": text.numpy(), "size": size.numpy(), "cond_drop": drop.numpy()})[0]
-    got_dec = sd.run(None, {"codes": codes.numpy()})
+    got_dec = sd.run(None, {"codes": codes.numpy(), "shape_bias": bias.numpy()})
     diff = float(np.abs(ref_logits - got_logits).max())
     argmax_agree = float((ref_logits.argmax(-1) == got_logits.argmax(-1)).mean())
     dec_agree = [float((r == g).mean()) for r, g in zip(ref_dec, got_dec)]

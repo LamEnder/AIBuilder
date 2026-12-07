@@ -49,6 +49,9 @@ public final class VoxelGenerator {
 	public final List<String> shapes, orientations;
 	private final OrtEnvironment env;
 	private final OrtSession step, decoder;
+	/** True if vq_decoder.onnx takes a "shape_bias" input (added to the shape logits before argmax). */
+	private final boolean decoderBias;
+	private final int stairsId, slabId;
 
 	/** Generated channels, axes [y][z][x], each grid^3. Shape ids follow VoxelExporter.Shape order. */
 	public record Grid(int size, byte[] shape, short[] orient, byte[] slot) {
@@ -82,7 +85,18 @@ public final class VoxelGenerator {
 		opt.setIntraOpNumThreads(Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors() / 2)));
 		step = env.createSession(dir.resolve("maskgit_step.onnx").toString(), opt);
 		decoder = env.createSession(dir.resolve("vq_decoder.onnx").toString(), opt);
+		decoderBias = decoder.getInputNames().contains("shape_bias");
+		stairsId = shapeIndex("stairs");
+		slabId = shapeIndex("slab");
 		checkHash(meta);
+	}
+
+	/** Index of a shape class in generator.json "shapes" (entries look like "stairs:material"), or -1. */
+	private int shapeIndex(String name) {
+		for (int i = 0; i < shapes.size(); i++)
+			if (shapes.get(i).split(":")[0].equalsIgnoreCase(name))
+				return i;
+		return -1;
 	}
 
 	public static Path dir() {
@@ -108,7 +122,8 @@ public final class VoxelGenerator {
 		}
 		try {
 			instance = new VoxelGenerator(d);
-			AibuilderMod.LOGGER.info("[AIBuilder] Voxel generator loaded from {} ({}^3 grid, {} codes)", d, instance.grid, instance.codebook);
+			AibuilderMod.LOGGER.info("[AIBuilder] Voxel generator loaded from {} ({}^3 grid, {} codes, stair bias {})", d, instance.grid, instance.codebook,
+					instance.decoderBias ? "supported" : "not supported by this decoder");
 		} catch (Throwable t) { // also UnsatisfiedLinkError from the native library
 			loadError = "the voxel generator failed to load: " + t;
 			AibuilderMod.LOGGER.error("[AIBuilder] Voxel generator failed to load", t);
@@ -171,16 +186,17 @@ public final class VoxelGenerator {
 
 	/** Generates (or returns the cached result for) one request. Blocking: about 3 s on the CPU with the full-size model. */
 	public Grid generate(Request r) throws OrtException {
-		Grid cached = CACHE.get(r.key());
+		AIBuilderConfig cfg = AIBuilderConfig.get();
+		String key = r.key() + "|t" + cfg.generatorTemperature + "|g" + cfg.generatorGuidance + "|b" + cfg.generatorStairBias;
+		Grid cached = CACHE.get(key);
 		if (cached != null)
 			return cached;
-		AIBuilderConfig cfg = AIBuilderConfig.get();
 		long t0 = System.nanoTime();
 		long[] codes = sampleCodes(textTokens(r.prompt(), r.words()), new long[]{clamp(r.sx()), clamp(r.sy()), clamp(r.sz())}, r.seed(),
 				cfg.generatorSteps > 0 ? cfg.generatorSteps : decodeSteps, cfg.generatorGuidance, cfg.generatorTemperature);
-		Grid g = decode(codes);
+		Grid g = decode(codes, cfg.generatorStairBias);
 		AibuilderMod.LOGGER.info("[AIBuilder] Generated \"{}\" {}x{}x{} seed {} in {} ms", r.prompt(), r.sx(), r.sy(), r.sz(), r.seed(), (System.nanoTime() - t0) / 1_000_000);
-		CACHE.put(r.key(), g);
+		CACHE.put(key, g);
 		return g;
 	}
 
@@ -260,12 +276,19 @@ public final class VoxelGenerator {
 		return ids;
 	}
 
-	private Grid decode(long[] codes) throws OrtException {
+	/** @param stairBias subtracted from the STAIRS and SLAB shape logits before argmax (only with a decoder that has "shape_bias") */
+	private Grid decode(long[] codes, double stairBias) throws OrtException {
 		int G = grid, n = G * G * G;
 		byte[] shape = new byte[n], slot = new byte[n];
 		short[] orient = new short[n];
+		float[] bias = new float[shapes.size()];
+		if (stairsId >= 0)
+			bias[stairsId] = (float) -stairBias;
+		if (slabId >= 0)
+			bias[slabId] = (float) -stairBias;
 		try (OnnxTensor t = OnnxTensor.createTensor(env, LongBuffer.wrap(codes), new long[]{1, side, side, side});
-			 OrtSession.Result res = decoder.run(Map.of("codes", t))) {
+			 OnnxTensor tb = OnnxTensor.createTensor(env, FloatBuffer.wrap(bias), new long[]{bias.length});
+			 OrtSession.Result res = decoder.run(decoderBias ? Map.of("codes", t, "shape_bias", tb) : Map.of("codes", t))) {
 			LongBuffer s = ((OnnxTensor) res.get(0)).getLongBuffer();
 			LongBuffer o = ((OnnxTensor) res.get(1)).getLongBuffer();
 			LongBuffer l = ((OnnxTensor) res.get(2)).getLongBuffer();
