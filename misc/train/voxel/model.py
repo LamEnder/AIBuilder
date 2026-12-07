@@ -85,6 +85,12 @@ class VQVAE(nn.Module):
         for name, k in (v.get("shape_weights") or {}).items():
             w[SHAPE_ID[name]] = k
         self.register_buffer("shape_w", w, persistent=False)
+        # optional extra weight on the orientation loss per true shape class, e.g. {"STAIRS": 4}: stair facing/half is
+        # what makes roofs and steps read right, but those voxels are a few % of the filled ones
+        wo = torch.ones(d["shape_classes"])
+        for name, k in (v.get("orient_shape_weights") or {}).items():
+            wo[SHAPE_ID[name]] = k
+        self.register_buffer("orient_w", wo, persistent=False)
         c1, c2, c3 = v["channels"]
         rb = v["res_blocks"]
         self.encoder = nn.Sequential(
@@ -136,7 +142,8 @@ class VQVAE(nn.Module):
         ce_shape = (F.cross_entropy(ls, grid[:, 0], reduction="none") * w).sum() / w.sum()
         # orientation and slot only matter where there is a block
         denom = filled.sum().clamp(min=1)
-        ce_orient = (F.cross_entropy(lo, grid[:, 1], reduction="none") * filled).sum() / denom
+        wo = filled * self.orient_w[grid[:, 0]]
+        ce_orient = (F.cross_entropy(lo, grid[:, 1], reduction="none") * wo).sum() / wo.sum().clamp(min=1)
         ce_slot = (F.cross_entropy(lsl, grid[:, 2], reduction="none") * filled).sum() / denom
         loss = ce_shape + 0.5 * ce_orient + 0.5 * ce_slot + self.cfg["vqvae"]["commitment"] * commit
         if self.parts:
@@ -155,6 +162,7 @@ class VQVAE(nn.Module):
             st = grid[:, 0] == 1  # stairs: recall and precision, the noisiest class
             stats["stairs_recall"] = ((pred == 1) & st).sum().item() / max(st.sum().item(), 1)
             stats["stairs_precision"] = ((pred == 1) & st).sum().item() / max((pred == 1).sum().item(), 1)
+            stats["stairs_orient_acc"] = ((lo.argmax(1) == grid[:, 1]) & st).sum().item() / max(st.sum().item(), 1)
             if self.parts:
                 stats["ce_part"] = ce_part.item()
                 stats["acc_part"] = (logits[3].argmax(1) == grid[:, 3]).float().mean().item()

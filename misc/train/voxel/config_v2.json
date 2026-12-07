@@ -52,6 +52,9 @@
       "WORKSTATION": 4,
       "LANTERN": 3,
       "TORCH": 3
+    },
+    "orient_shape_weights": {
+      "STAIRS": 4
     }
   },
   "transformer": {
@@ -79,7 +82,8 @@
       "-acc_orient",
       "-acc_slot",
       "-stairs_recall",
-      "-acc_part"
+      "-acc_part",
+      "-stairs_orient_acc"
     ],
     "select_tf": [
       "ce"
