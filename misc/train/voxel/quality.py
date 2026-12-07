@@ -93,11 +93,21 @@ def score(shape, palette_blocks=()):
     }
 
 
-def keep(q, rules):
-    """rules: data.quality in config.json."""
+def needs_room(o):
+    """Only houses must have a closed room: towers, farms, pools, bridges and pieces of big builds need not."""
+    tags = (o.get("cond") or {}).get("tags") or []
+    if "part" in tags:
+        return False
+    if o["group"].startswith("lm:"):
+        return "house" in tags
+    return True
+
+
+def keep(q, rules, room=True):
+    """rules: data.quality in config.json. room=False skips the closed-room rule (see needs_room)."""
     if q["blocks"] < rules.get("min_blocks", 64):
         return False
-    if q["indoor_cells"] < rules.get("min_indoor_cells", 4):
+    if room and q["indoor_cells"] < rules.get("min_indoor_cells", 4):
         return False
     if q["floating"] > rules.get("max_floating", 0.10):
         return False

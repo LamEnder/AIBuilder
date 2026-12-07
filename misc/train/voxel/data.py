@@ -88,12 +88,14 @@ class VoxelSamples:
                     if is_test(o["group"], d["test_every"]) != (split == "test"):
                         continue
                     grid, size, cropped = self._grid(o, cfg)
-                    if rules and not o["group"] in verdict:
+                    # pieces of a big build are judged one by one, whole builds once per group
+                    key = o["id"] if "part" in ((o.get("cond") or {}).get("tags") or []) else o["group"]
+                    if rules and key not in verdict:
                         q = quality.score(grid[0], [p["block"] for p in o.get("palette") or []])
-                        verdict[o["group"]] = quality.keep(q, rules)
-                        if not verdict[o["group"]]:
-                            self.dropped[o["group"]] = q
-                    if rules and not verdict[o["group"]]:
+                        verdict[key] = quality.keep(q, rules, room=quality.needs_room(o))
+                        if not verdict[key]:
+                            self.dropped[key] = q
+                    if rules and not verdict[key]:
                         continue
                     if d.get("part_channel"):
                         grid = np.concatenate([grid, quality.parts(grid[0])[None]], axis=0)

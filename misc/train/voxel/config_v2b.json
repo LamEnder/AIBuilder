@@ -1,0 +1,94 @@
+{
+  "data": {
+    "voxels_dir": "../../../run/config/aibuilder/training/voxels",
+    "grid": 32,
+    "shape_classes": 30,
+    "orient_classes": 256,
+    "slot_classes": 16,
+    "strip_terrain": true,
+    "test_every": 10,
+    "text_buckets": 4096,
+    "text_tokens": 24,
+    "part_channel": true,
+    "part_classes": 8,
+    "quality": {
+      "min_blocks": 64,
+      "min_indoor_cells": 4,
+      "max_floating": 0.1,
+      "max_furniture_outdoors": 0.6,
+      "max_junk_blocks": 0
+    },
+    "source_weights": {
+      "lib": 4,
+      "ver": 4,
+      "src": 2,
+      "ca": 1,
+      "gen": 0.5,
+      "lm": 2
+    }
+  },
+  "vqvae": {
+    "embed_shape": 16,
+    "embed_orient": 8,
+    "embed_slot": 8,
+    "channels": [
+      64,
+      128,
+      192
+    ],
+    "res_blocks": 2,
+    "code_dim": 64,
+    "codebook_size": 1024,
+    "ema_decay": 0.99,
+    "commitment": 0.25,
+    "air_weight": 0.2,
+    "embed_part": 8,
+    "part_weight": 0.5,
+    "shape_weights": {
+      "STAIRS": 1.5,
+      "SLAB": 1.25,
+      "DOOR": 2,
+      "BED": 2,
+      "CONTAINER": 1.5,
+      "WORKSTATION": 1.5,
+      "LANTERN": 1.5,
+      "TORCH": 1.5
+    },
+    "orient_shape_weights": {
+      "STAIRS": 3
+    }
+  },
+  "transformer": {
+    "d_model": 448,
+    "layers": 10,
+    "heads": 7,
+    "ff_mult": 4,
+    "dropout": 0.1,
+    "decode_steps": 12
+  },
+  "train": {
+    "batch_vq": 16,
+    "batch_tf": 32,
+    "lr_vq": 0.0003,
+    "lr_tf": 0.0004,
+    "epochs_vq": 20,
+    "epochs_tf": 50,
+    "weight_decay": 0.01,
+    "amp": true,
+    "workers": 0,
+    "seed": 1000,
+    "early_stop_patience": 5,
+    "select_vq": [
+      "-acc_filled",
+      "-acc_orient",
+      "-acc_slot",
+      "-stairs_recall",
+      "-acc_part",
+      "-stairs_orient_acc"
+    ],
+    "select_tf": [
+      "ce"
+    ],
+    "out_dir": "runs/voxel-v2b"
+  }
+}

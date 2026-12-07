@@ -2,10 +2,12 @@
 
 Python stand-in for VoxelExporter when the files are many and the game is not needed: block names and states are
 classified into the same shape classes, orientation strings and material slots. Each build is trimmed to its
-blocks, natural ground under it is stripped, and it is kept only if it fits the grid (32 by default). Four rotations
-are written per build (group lm:<name>), like the mod's augmentation without the mirrored half.
+blocks and natural ground under it is stripped. Builds that fit the grid (32) get four rotations; builds up to --crop-max
+(64) are cut into overlapping grid-sized pieces tagged "part" (one rotation each); bigger ones are skipped. Every sample
+of a build shares its group (lm:<name>), so train/test splits keep a build together. Tags carry the kind of building
+from the file name (house, tower, shop, farm, water...); pixel art and minigame arenas are left out by default.
 
-  python -I convert_litematic.py --zip NamedSchematicFiles.zip --names house,cottage,cabin --out ../../../run/config/aibuilder/training/voxels/litematics.jsonl
+  python -I convert_litematic.py --zip NamedSchematicFiles.zip --out ../../../run/config/aibuilder/training/voxels/litematics.jsonl
 Private use only: these builds come from other people and are not ours to publish.
 """
 import argparse
@@ -129,6 +131,23 @@ def orient_of(props):
     return ",".join(f"{k}={props[k]}" for k in sorted(props) if k in ORIENT_PROPS)
 
 
+CATEGORIES = [
+    ("house", "house|home|cottage|cabin|hut|villa|bungalow|farmhouse|lodge|shack|mansion|starter"),
+    ("castle", "castle|fort|fortress|keep|citadel"), ("tower", "tower|lighthouse|spire|watchtower"),
+    ("religious", "church|temple|chapel|cathedral|shrine|mosque"), ("shop", "shop|store|market|bakery|cafe|restaurant|tavern|inn|bar|pub"),
+    ("public", "school|library|hospital|office|hall|station|museum|bank|jail|prison|town"),
+    ("farm", "farm|barn|mill|windmill|stable|silo|greenhouse"), ("water", "pool|fountain|well|pond|aquarium|bath|lake|dock|harbor|harbour|pier"),
+    ("bridge", "bridge|gate|arch|wall|road|path"), ("vehicle", "ship|boat|airship|plane|car|train|submarine"),
+    ("garden", "garden|park|gazebo|statue|monument"), ("pixelart", "pixel|art"), ("arena", "arena|spleef|parkour|maze|pvp|minigame|spawn|lobby"),
+    ("nature", "tree|rock|mountain|island|volcano"),
+]
+CAT_RE = [(c, re.compile(r"\b(" + p + r")s?\b", re.I)) for c, p in CATEGORIES]
+
+
+def category(name):
+    return next((c for c, r in CAT_RE if r.search(name)), "other")
+
+
 ROT = {"north": "east", "east": "south", "south": "west", "west": "north"}
 
 
@@ -149,6 +168,9 @@ def rotate_orient(o, k):
     return ",".join(parts)
 
 
+MAX_REGION_CELLS = 4_000_000
+
+
 def read_litematic(data):
     import nbtlib
     f = nbtlib.File.parse(io.BytesIO(gzip.decompress(data)))
@@ -157,6 +179,8 @@ def read_litematic(data):
         return None  # multi-region files: skip (rare in converted builds)
     r = regions[0]
     sx, sy, sz = (abs(int(r["Size"][k])) for k in "xyz")
+    if sx * sy * sz > MAX_REGION_CELLS:
+        raise ValueError(f"region {sx}x{sy}x{sz} too large")  # far over --crop-max anyway; decoding it can use >10 GB
     pal = [(str(p["Name"]).replace("minecraft:", ""), {str(k): str(v) for k, v in p.get("Properties", {}).items()}) for p in r["BlockStatePalette"]]
     bits = max(2, (len(pal) - 1).bit_length())
     longs = np.array([int(v) & 0xFFFFFFFFFFFFFFFF for v in r["BlockStates"]] + [0], dtype=np.uint64)
@@ -200,7 +224,29 @@ def trim(vals, pal):
     return v, f
 
 
-def samples(name, vals, filled, pal, orients, unknown):
+def crops(vals, filled, g, min_blocks):
+    """Overlapping g-sized pieces of a larger build: stride g/2 across x and z, from the ground up (and the top part if taller).
+    A piece keeps its ground layer at y = 0 when it starts at the bottom; pieces with too few blocks are skipped."""
+    sy, sz, sx = vals.shape
+    def starts(n):
+        if n <= g:
+            return [0]
+        st = list(range(0, n - g + 1, g // 2))
+        return st if st[-1] == n - g else st + [n - g]
+    ys = [0] if sy <= g else [0, sy - g]
+    for y0 in ys:
+        for z0 in starts(sz):
+            for x0 in starts(sx):
+                f = filled[y0:y0 + g, z0:z0 + g, x0:x0 + g]
+                if f.sum() < min_blocks:
+                    continue
+                v = vals[y0:y0 + g, z0:z0 + g, x0:x0 + g]
+                # trim empty margins so data.py centres the piece like a whole build
+                yy, zz, xx = (np.nonzero(f.any(axis=a))[0] for a in ((1, 2), (0, 2), (0, 1)))
+                yield v[yy[0]:yy[-1] + 1, zz[0]:zz[-1] + 1, xx[0]:xx[-1] + 1], f[yy[0]:yy[-1] + 1, zz[0]:zz[-1] + 1, xx[0]:xx[-1] + 1]
+
+
+def samples(name, vals, filled, pal, orients, unknown, rotations=(0, 1, 2, 3), part=None):
     shape_ids = np.array([S[shape_of(nm, pr)] for nm, pr in pal])
     o_str = [orient_of(pr) for nm, pr in pal]
     mats = [material_of(nm, shape_of(nm, pr)) for nm, pr in pal]
@@ -213,6 +259,9 @@ def samples(name, vals, filled, pal, orients, unknown):
     slot = np.where(filled, np.array([slot_of.get(m, 0) for m in mats])[vals], 0)
     words = re.sub(r"^\d+\s*-\s*", "", os.path.splitext(os.path.basename(name))[0]).replace("_", " ").strip()
     group = "lm:" + re.sub(r"[^a-z0-9]+", "_", os.path.basename(name).lower()).strip("_")
+    cat = category(os.path.basename(name))
+    tags = ["litematic", cat] + (["part"] if part is not None else [])
+    prompt = (f"part of {words}" if part is not None else words)
     feats = {}
     for key, cls in (("beds", "BED"), ("doors", "DOOR"), ("containers", "CONTAINER"), ("workstations", "WORKSTATION"), ("lights", "LANTERN")):
         c = int((shape == S[cls]).sum())
@@ -221,7 +270,7 @@ def samples(name, vals, filled, pal, orients, unknown):
         if c:
             feats[key] = c
     out = []
-    for k in range(4):
+    for k in rotations:
         sh, sl, vv = (np.rot90(a, k=-k, axes=(1, 2)) for a in (shape, slot, vals))  # rotate (z, x) clockwise seen from above
         o_ids = []
         for p, s_ in zip(vv.ravel(), sh.ravel()):
@@ -232,10 +281,10 @@ def samples(name, vals, filled, pal, orients, unknown):
             o_ids.append(orients.index(o) if o else 0)
         sy, sz, sx = sh.shape
         out.append({
-            "id": f"{group}#r{k}", "group": group, "aug": {"rot": k, "mirror": False}, "size": [sx, sy, sz],
+            "id": f"{group}#{'' if part is None else f'p{part}'}r{k}", "group": group, "aug": {"rot": k, "mirror": False}, "size": [sx, sy, sz],
             "shape": packed(sh.ravel().tolist(), len(S)), "orient": packed(o_ids, len(orients)), "slot": packed(sl.ravel().tolist(), len(order) + 1),
             "palette": [{"slot": slot_of[m], "block": m, "count": counts[m]} for m in order],
-            "cond": {"prompt": words, "tier": "source", "tags": ["litematic"], "source": "litematic:" + os.path.basename(name), "features": feats},
+            "cond": {"prompt": prompt, "tier": "source", "tags": tags, "source": "litematic:" + os.path.basename(name), "features": feats},
             "warnings": [],
         })
     return out
@@ -246,15 +295,24 @@ def main():
     p.add_argument("--zip", required=True)
     p.add_argument("--names", default="", help="comma-separated words; keep only files whose name contains one (empty = all)")
     p.add_argument("--grid", type=int, default=32)
+    p.add_argument("--exclude", default="pixelart,arena", help="categories to leave out")
+    p.add_argument("--crop-max", type=int, default=64, help="builds up to this size are cut into overlapping grid-sized pieces (0 = off)")
+    p.add_argument("--min-crop-blocks", type=int, default=300)
     p.add_argument("--vocab", default=os.path.join(HERE, "../../../run/config/aibuilder/training/voxels/vocab.json"))
+    p.add_argument("--shard", default="0/1", help="i/n: convert only every n-th file starting at i (for parallel runs; concatenate the outputs)")
     p.add_argument("--out", default=os.path.join(HERE, "../../../run/config/aibuilder/training/voxels/litematics.jsonl"))
     args = p.parse_args()
     orients = json.load(open(args.vocab, encoding="utf-8"))["orientations"]
     words = [w.strip().lower() for w in args.names.split(",") if w.strip()]
     pat = re.compile(r"\b(" + "|".join(map(re.escape, words)) + r")s?\b", re.I) if words else None
     z = zipfile.ZipFile(args.zip)
-    names = [x for x in z.namelist() if x.lower().endswith(".litematic") and (pat is None or pat.search(os.path.basename(x)))]
-    stats = {"files": len(names), "kept": 0, "too_big": 0, "empty": 0, "multi_region": 0, "error": 0}
+    exclude = {c.strip() for c in args.exclude.split(",") if c.strip()}
+    names = [x for x in z.namelist() if x.lower().endswith(".litematic") and (pat is None or pat.search(os.path.basename(x)))
+             and category(os.path.basename(x)) not in exclude]
+    si, sn = map(int, args.shard.split("/"))
+    names = names[si::sn]
+    stats = {"files": len(names), "kept": 0, "cut_into_parts": 0, "parts": 0, "too_big": 0, "empty": 0, "multi_region": 0, "error": 0}
+    per_cat = {}
     unknown = {}
     with open(args.out, "w", encoding="utf-8") as out:
         for i, name in enumerate(names):
@@ -268,18 +326,32 @@ def main():
                     stats["empty"] += 1
                     continue
                 vals, filled = t
-                if max(vals.shape) > args.grid:
+                cat = category(os.path.basename(name))
+                if max(vals.shape) <= args.grid:
+                    for line in samples(name, vals, filled, res[1], orients, unknown):
+                        out.write(json.dumps(line, separators=(",", ":")) + "\n")
+                    stats["kept"] += 1
+                    per_cat[cat] = per_cat.get(cat, 0) + 1
+                elif args.crop_max and max(vals.shape) <= args.crop_max:
+                    n = 0
+                    for v2, f2 in crops(vals, filled, args.grid, args.min_crop_blocks):
+                        rot = (n % 4,)  # one rotation per piece, varied across pieces
+                        for line in samples(name, v2, f2, res[1], orients, unknown, rotations=rot, part=n):
+                            out.write(json.dumps(line, separators=(",", ":")) + "\n")
+                        n += 1
+                    if n:
+                        stats["cut_into_parts"] += 1
+                        stats["parts"] += n
+                        per_cat[cat + " (parts)"] = per_cat.get(cat + " (parts)", 0) + n
+                else:
                     stats["too_big"] += 1
-                    continue
-                for line in samples(name, vals, filled, res[1], orients, unknown):
-                    out.write(json.dumps(line, separators=(",", ":")) + "\n")
-                stats["kept"] += 1
             except Exception as e:  # a broken file should not stop the batch
                 stats["error"] += 1
                 print(f"skip {name}: {e}", file=sys.stderr)
             if (i + 1) % 200 == 0:
                 print(f"{i + 1}/{len(names)} {stats}", flush=True)
     print(stats)
+    print("per category:", dict(sorted(per_cat.items(), key=lambda kv: -kv[1])))
     if unknown:
         print("orientation strings not in vocab.json (written as none):", sorted(unknown.items(), key=lambda kv: -kv[1])[:15])
 
