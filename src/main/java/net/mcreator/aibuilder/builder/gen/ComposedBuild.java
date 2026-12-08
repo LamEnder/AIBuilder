@@ -226,14 +226,16 @@ public final class ComposedBuild {
 				procedural.add(p);
 				continue;
 			}
-			VoxelGenerator.Request req = VoxelGenerator.request(p.getAsJsonObject("generate"));
+			JsonObject genOp = p.getAsJsonObject("generate");
+			VoxelGenerator.Request req = VoxelGenerator.request(genOp);
 			VoxelGenerator.Grid grid;
 			try {
 				grid = gen.generate(req);
 			} catch (ai.onnxruntime.OrtException ex) {
 				throw new IllegalArgumentException("the voxel generator failed on " + id + ": " + ex.getMessage());
 			}
-			VoxelDecoder.Result r = VoxelDecoder.decode(gen, grid, req.sx(), req.sy(), req.sz(), style, VoxelDecoder.wantsWater(req.prompt(), req.words()));
+			boolean water = VoxelDecoder.wantsWater(genOp, req);
+			VoxelDecoder.Result r = VoxelDecoder.decode(gen, grid, req.sx(), req.sy(), req.sz(), style, water, water && VoxelDecoder.isFountain(req));
 			if (r.blocks().isEmpty())
 				continue;
 			int rot = p.has("rotation") ? p.get("rotation").getAsInt() : 0;

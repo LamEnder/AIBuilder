@@ -11,6 +11,8 @@ import net.mcreator.aibuilder.AibuilderMod;
 import net.mcreator.aibuilder.builder.BuilderManager;
 import net.mcreator.aibuilder.builder.BuilderManager.Built;
 import net.mcreator.aibuilder.builder.BuilderManager.Mode;
+import net.mcreator.aibuilder.builder.BuilderManager.PlacedBuild;
+import net.mcreator.aibuilder.builder.BuilderManager.Placement;
 import net.mcreator.aibuilder.builder.bench.RunTrace;
 import net.mcreator.aibuilder.builder.gen.ComposedBuild;
 import net.mcreator.aibuilder.builder.gen.GeneratedBuild;
@@ -29,6 +31,8 @@ import org.jspecify.annotations.Nullable;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -84,6 +88,18 @@ public final class BuildRouter {
 			return;
 		}
 		String kind = str(spec, "kind");
+		// fallback: if the planner picked "other"/"shelter" for a pool/fountain/pond, promote the spec kind so edits & routing agree
+		if (kind.isEmpty() || kind.equals("other") || kind.equals("shelter")) {
+			String water = GeneratedBuild.poolWord(text);
+			if (water == null)
+				water = GeneratedBuild.poolWord(said);
+			if (water != null) {
+				kind = water.equals("fountain") ? "fountain" : "pool";
+				spec = spec.deepCopy();
+				spec.addProperty("kind", kind);
+				spec.addProperty("roof", "none");
+			}
+		}
 		// 2. redstone
 		if (kind.equals("redstone") || !str(spec, "logic").isEmpty()) {
 			buildRedstone(player, spec, text, said, trace, Mode.NEW);
@@ -97,17 +113,21 @@ public final class BuildRouter {
 			return;
 		}
 		if (Layout.isBig(said, spec)) {
-			planLayout(player, spec, text, said, trace);
+			planLayout(player, spec, text, said, trace, resolvePlacement(player, spec, said));
 			return;
 		}
 		if (NOT_GENERATED.contains(kind)) {
 			unsupported(player, "a " + kind, said, trace);
 			return;
 		}
+		Placement placement = resolvePlacement(player, spec, said);
 		route(trace, "generator");
 		long seed = GeneratedBuild.newSeed();
-		BuilderManager.buildComputed(player, text, GeneratedBuild.fromSpec(spec, text, seed), "Imagining \"" + LlmClient.truncate(text, 80) + "\"...",
-				new Built("generator", spec, seed, text), Mode.NEW);
+		String saying = placement != null
+				? "Imagining \"" + LlmClient.truncate(text, 60) + "\" " + describeRelation(placement.relation()) + " " + placement.target().name() + "..."
+				: "Imagining \"" + LlmClient.truncate(text, 80) + "\"...";
+		BuilderManager.buildComputed(player, text, GeneratedBuild.fromSpec(spec, text, seed), saying,
+				new Built("generator", spec, seed, text), Mode.NEW, placement);
 	}
 
 	private static void buildRedstone(ServerPlayer player, JsonObject spec, String text, String said, @Nullable RunTrace trace, Mode mode) {
@@ -151,7 +171,7 @@ public final class BuildRouter {
 	// ------------------------------------------------------------------ big builds
 
 	/** Second planner call: the layout of a big build (template, params, part changes). */
-	private static void planLayout(ServerPlayer player, JsonObject spec, String text, String said, @Nullable RunTrace trace) {
+	private static void planLayout(ServerPlayer player, JsonObject spec, String text, String said, @Nullable RunTrace trace, @Nullable Placement placement) {
 		JenEntity jen = BuilderManager.findOwnedJen(player);
 		int planning = jen == null ? -1 : BuilderManager.startPlanning(jen);
 		if (planning < 0) {
@@ -189,12 +209,12 @@ public final class BuildRouter {
 			}
 			JsonObject full = spec.deepCopy();
 			full.add("layout", layout);
-			compose(player, full, text, GeneratedBuild.newSeed(), Mode.NEW, trace);
+			compose(player, full, text, GeneratedBuild.newSeed(), Mode.NEW, trace, placement);
 		}));
 	}
 
 	/** Resolves the layout of {@code spec} and builds it (NEW), repaints it (OVERLAY) or rebuilds the changed parts (DIFF). */
-	private static void compose(ServerPlayer player, JsonObject spec, String text, long seed, Mode mode, @Nullable RunTrace trace) {
+	private static void compose(ServerPlayer player, JsonObject spec, String text, long seed, Mode mode, @Nullable RunTrace trace, @Nullable Placement placement) {
 		ComposedBuild.Planned planned;
 		try {
 			planned = ComposedBuild.plan(spec, spec.getAsJsonObject("layout"), text, seed);
@@ -208,7 +228,7 @@ public final class BuildRouter {
 			BuilderManager.say(player, n);
 		String saying = mode == Mode.OVERLAY ? "Repainting it..." : mode == Mode.DIFF ? "Reworking the parts you changed..."
 				: "Imagining " + planned.parts() + " parts (" + planned.template().replace('_', ' ') + ")... this takes a little while.";
-		BuilderManager.buildComputed(player, text, planned.json(), saying, new Built("composed", spec, seed, text), mode);
+		BuilderManager.buildComputed(player, text, planned.json(), saying, new Built("composed", spec, seed, text), mode, placement);
 	}
 
 	// ------------------------------------------------------------------ edits
@@ -305,8 +325,31 @@ public final class BuildRouter {
 				spec.add("layout", before.get("layout").deepCopy()); // the model dropped it: keep the parts as they were
 			boolean styleOnly = withoutStyle(spec).equals(withoutStyle(before));
 			route(trace, styleOnly ? "edit_style" : "edit_parts");
-			compose(player, spec, old.genText(), old.seed(), styleOnly ? Mode.OVERLAY : Mode.DIFF, trace);
+			compose(player, spec, old.genText(), old.seed(), styleOnly ? Mode.OVERLAY : Mode.DIFF, trace, null);
 			return;
+		}
+		// adding a new structure next to a single build (e.g. "add a fountain next to the pool", "add another tower beside it"): place it beside the old build instead of replacing it
+		String oldKind = str(before, "kind"), newKind = str(spec, "kind");
+		String specPlace = str(spec, "place");
+		boolean wantsRel = !specPlace.isEmpty() && !specPlace.equals("here");
+		String explicit = explicitPlace(instruction);
+		if (isAddition(instruction) && (!newKind.equals(oldKind) || wantsRel || explicit != null)) {
+			Placement placement = resolvePlacement(player, spec, instruction);
+			if (placement == null) {
+				JenEntity jen = BuilderManager.findOwnedJen(player);
+				PlacedBuild last = jen == null ? null : BuilderManager.session(jen).lastBuild();
+				if (last != null)
+					placement = new Placement(last, wantsRel ? specPlace : explicit != null ? explicit : "next_to", attachWord(instruction) ? 0 : 2);
+			}
+			if (placement != null) {
+				route(trace, "generator");
+				long seed = GeneratedBuild.newSeed();
+				String text = PlannerSpec.describe(spec);
+				BuilderManager.buildComputed(player, text, GeneratedBuild.fromSpec(spec, text, seed),
+						"Adding \"" + LlmClient.truncate(instruction, 60) + "\" " + describeRelation(placement.relation()) + " " + placement.target().name() + "...",
+						new Built("generator", spec, seed, text), Mode.NEW, placement);
+				return;
+			}
 		}
 		if (withoutStyle(spec).equals(withoutStyle(before))) {
 			// palette only: same seed and text give the same shape, so only blocks whose material changed are placed
@@ -321,11 +364,110 @@ public final class BuildRouter {
 				Mode.REPLACE);
 	}
 
+	// ------------------------------------------------------------------ relative placement
+
+	private static final Pattern ATTACH_WORDS = Pattern.compile("\\b(attach|attached|connect|connected|touching|flush|against)\\b", Pattern.CASE_INSENSITIVE);
+	private static final Pattern ADD_WORDS = Pattern.compile("\\b(add|attach|put|place)\\b", Pattern.CASE_INSENSITIVE);
+	private static final Pattern REPLACE_WORDS = Pattern.compile("\\b(replace|turn it into|change it to|instead of|make it a)\\b", Pattern.CASE_INSENSITIVE);
+	private static final Pattern TARGET_REF = Pattern.compile(
+			"\\b(?:next to|beside|behind|in front of|left of|right of|north of|south of|east of|west of|on top of|above|by|near|onto|against|to)\\s+(?:the\\s+|my\\s+|that\\s+)?([a-z]+)",
+			Pattern.CASE_INSENSITIVE);
+
+	/** Resolves relative placement (next to / behind / on top of an earlier build) from the spec's "place" or the player's words, or null for "here". */
+	private static @Nullable Placement resolvePlacement(ServerPlayer player, JsonObject spec, String said) {
+		JenEntity jen = BuilderManager.findOwnedJen(player);
+		if (jen == null)
+			return null;
+		BuilderManager.Session s = BuilderManager.session(jen);
+		if (s.lastBuild() == null)
+			return null;
+		String place = str(spec, "place");
+		if (place.isEmpty() || place.equals("here"))
+			place = inferPlace(said);
+		if (place == null || place.equals("here"))
+			return null;
+		String hint = targetHint(said);
+		PlacedBuild target = s.findBuild(hint);
+		if (target == null)
+			return null;
+		int gap = attachWord(said) ? 0 : 2;
+		return new Placement(target, place, gap);
+	}
+
+	private static @Nullable String inferPlace(String said) {
+		String p = explicitPlace(said);
+		if (p != null)
+			return p;
+		if (Pattern.compile("\\b(add an?|add another)\\b", Pattern.CASE_INSENSITIVE).matcher(said).find())
+			return "next_to";
+		return null;
+	}
+
+	private static @Nullable String explicitPlace(String said) {
+		String t = said.toLowerCase(Locale.ROOT);
+		if (Pattern.compile("\\b(on top of|above it|above the|on the roof)\\b").matcher(t).find())
+			return "on_top";
+		if (Pattern.compile("\\b(behind it|behind the|in back of|at the back)\\b").matcher(t).find())
+			return "behind";
+		if (Pattern.compile("\\b(in front of it|in front of the|at the front)\\b").matcher(t).find())
+			return "in_front";
+		if (Pattern.compile("\\b(to the left|on the left|left of|left side)\\b").matcher(t).find())
+			return "left";
+		if (Pattern.compile("\\b(to the right|on the right|right of|right side)\\b").matcher(t).find())
+			return "right";
+		if (Pattern.compile("\\b(to the north|north of|north side)\\b").matcher(t).find())
+			return "north";
+		if (Pattern.compile("\\b(to the south|south of|south side)\\b").matcher(t).find())
+			return "south";
+		if (Pattern.compile("\\b(to the east|east of|east side)\\b").matcher(t).find())
+			return "east";
+		if (Pattern.compile("\\b(to the west|west of|west side)\\b").matcher(t).find())
+			return "west";
+		if (Pattern.compile("\\b(next to|beside|right by|near it|near the|attached to|attach|onto it|onto the|against it|against the)\\b")
+				.matcher(t).find())
+			return "next_to";
+		return null;
+	}
+
+	private static @Nullable String targetHint(String said) {
+		Matcher m = TARGET_REF.matcher(said);
+		while (m.find()) {
+			String w = m.group(1).toLowerCase(Locale.ROOT).replaceAll("s$", "");
+			if (PlannerSpec.KINDS.contains(w))
+				return w;
+		}
+		return null;
+	}
+
+	private static boolean attachWord(String text) {
+		return ATTACH_WORDS.matcher(text).find();
+	}
+
+	private static boolean isAddition(String instruction) {
+		return ADD_WORDS.matcher(instruction).find() && !REPLACE_WORDS.matcher(instruction).find();
+	}
+
+	private static String describeRelation(String relation) {
+		return switch (relation) {
+			case "in_front" -> "in front of";
+			case "behind" -> "behind";
+			case "left" -> "to the left of";
+			case "right" -> "to the right of";
+			case "north" -> "north of";
+			case "south" -> "south of";
+			case "east" -> "east of";
+			case "west" -> "west of";
+			case "on_top" -> "on top of";
+			default -> "next to";
+		};
+	}
+
 	// ------------------------------------------------------------------ helpers
 
 	private static JsonObject withoutStyle(JsonObject spec) {
 		JsonObject c = spec.deepCopy();
 		c.remove("style");
+		c.remove("place");
 		return c;
 	}
 

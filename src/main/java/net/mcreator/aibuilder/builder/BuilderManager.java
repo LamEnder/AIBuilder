@@ -47,6 +47,39 @@ public final class BuilderManager {
 		IDLE, PLANNING, THINKING, BUILDING, TESTING
 	}
 
+	/** A structure Jen built in this session, with its world bounding box so follow-up parts can be placed relative to it. */
+	public record PlacedBuild(String name, String kind, BlockPos min, BlockPos max, net.minecraft.core.Direction facing, PlanTransform transform) {
+		public int sizeX() {
+			return max.getX() - min.getX() + 1;
+		}
+
+		public int sizeY() {
+			return max.getY() - min.getY() + 1;
+		}
+
+		public int sizeZ() {
+			return max.getZ() - min.getZ() + 1;
+		}
+
+		/** Plain-English location relative to the player, e.g. "12x4x12, 8 blocks north of the player". */
+		public String describeFrom(BlockPos playerFeet) {
+			int cx = Math.floorDiv(min.getX() + max.getX(), 2), cz = Math.floorDiv(min.getZ() + max.getZ(), 2);
+			int dx = cx - playerFeet.getX(), dz = cz - playerFeet.getZ();
+			int dist = (int) Math.round(Math.hypot(dx, dz));
+			String size = sizeX() + "x" + sizeY() + "x" + sizeZ();
+			if (dist <= 2)
+				return size + ", right next to the player";
+			String dir = Math.abs(dx) > Math.abs(dz) * 2 ? (dx > 0 ? "east" : "west")
+					: Math.abs(dz) > Math.abs(dx) * 2 ? (dz > 0 ? "south" : "north")
+					: (dz > 0 ? "south-" : "north-") + (dx > 0 ? "east" : "west");
+			return size + ", " + dist + " blocks " + dir + " of the player";
+		}
+	}
+
+	/** Placement of a new build relative to an existing {@link PlacedBuild} (instead of in front of where the player stands). */
+	public record Placement(PlacedBuild target, String relation, int gap) {
+	}
+
 	public static final class Session {
 		final UUID jenId;
 		UUID ownerId;
@@ -64,7 +97,14 @@ public final class BuilderManager {
 		@Nullable String blueprint;
 		BlockPos anchorFeet = BlockPos.ZERO;
 		net.minecraft.core.Direction anchorFacing = net.minecraft.core.Direction.NORTH;
+		/** Player position captured when the request was spoken, so walking during PLANNING doesn't shift a "here" build. */
+		@Nullable BlockPos pendingAnchorFeet;
+		net.minecraft.core.@Nullable Direction pendingAnchorFacing;
+		/** Relative placement for the next NEW build (when adding a part next to / on an existing build). */
+		@Nullable Placement pendingPlacement;
 		final Deque<LinkedHashMap<BlockPos, BlockState>> undo = new ArrayDeque<>();
+		/** Placed builds in lockstep with {@link #undo}, newest first. */
+		final Deque<PlacedBuild> builds = new ArrayDeque<>();
 		/** Benchmark measurement for the current run (null outside the harness). Observes only. */
 		@Nullable RunTrace trace;
 
@@ -104,6 +144,28 @@ public final class BuilderManager {
 
 		public @Nullable Built built() {
 			return built;
+		}
+
+		public @Nullable PlacedBuild lastBuild() {
+			return builds.peek();
+		}
+
+		/** Most recent placed build whose kind or name matches {@code hint}, else the most recent build. */
+		public @Nullable PlacedBuild findBuild(@Nullable String hint) {
+			if (hint != null && !hint.isBlank()) {
+				String h = hint.toLowerCase(java.util.Locale.ROOT);
+				for (PlacedBuild b : builds)
+					if (b.kind().equalsIgnoreCase(h) || b.name().toLowerCase(java.util.Locale.ROOT).contains(h))
+						return b;
+			}
+			return builds.peek();
+		}
+
+		List<BlockPos[]> occupiedBoxes() {
+			List<BlockPos[]> out = new ArrayList<>(builds.size());
+			for (PlacedBuild b : builds)
+				out.add(new BlockPos[]{b.min(), b.max()});
+			return out;
 		}
 	}
 
@@ -305,7 +367,17 @@ public final class BuilderManager {
 	 * (there is no repair loop).
 	 */
 	public static void buildComputed(ServerPlayer player, String description, String planJson, String saying, @Nullable Built built, Mode mode) {
-		JenEntity jen = findOrSummonJen(player, () -> buildComputed(player, description, planJson, saying, built, mode));
+		buildComputed(player, description, planJson, saying, built, mode, null);
+	}
+
+	/**
+	 * Builds plan JSON that was computed without a plan-writing model (voxel generator, redstone compiler). When {@code mode} is
+	 * {@link Mode#NEW} and {@code placement} is non-null, places the build relative to that existing build instead of in front of
+	 * where the player is standing.
+	 */
+	public static void buildComputed(ServerPlayer player, String description, String planJson, String saying, @Nullable Built built, Mode mode,
+			@Nullable Placement placement) {
+		JenEntity jen = findOrSummonJen(player, () -> buildComputed(player, description, planJson, saying, built, mode, placement));
 		if (jen == null)
 			return;
 		Session s = session(jen);
@@ -322,9 +394,22 @@ public final class BuilderManager {
 		s.originalPrompt = description;
 		if (mode == Mode.NEW) {
 			s.transform = null;
-			s.anchorFeet = player.blockPosition();
-			s.anchorFacing = player.getDirection();
+			s.pendingPlacement = placement;
+			if (placement != null) {
+				s.anchorFeet = placement.target().min();
+				s.anchorFacing = placement.target().facing();
+			} else if (s.pendingAnchorFeet != null && s.pendingAnchorFacing != null) {
+				s.anchorFeet = s.pendingAnchorFeet;
+				s.anchorFacing = s.pendingAnchorFacing;
+			} else {
+				s.anchorFeet = player.blockPosition();
+				s.anchorFacing = player.getDirection();
+			}
+		} else {
+			s.pendingPlacement = null;
 		}
+		s.pendingAnchorFeet = null;
+		s.pendingAnchorFacing = null;
 		s.blueprint = null;
 		s.built = built;
 		s.state = State.THINKING;
@@ -366,10 +451,21 @@ public final class BuilderManager {
 		if (s.trace != null)
 			s.trace.planValid(plan.json);
 		ServerLevel level = (ServerLevel) jen.level();
-		if (s.transform == null)
-			s.transform = PlanTransform.inFrontOf(plan, s.anchorFeet, s.anchorFacing, AIBuilderConfig.get().buildDistance);
-		if (mode == Mode.REPLACE && !s.undo.isEmpty())
+		if (s.transform == null) {
+			if (s.pendingPlacement != null) {
+				Placement pl = s.pendingPlacement;
+				s.pendingPlacement = null;
+				s.transform = PlanTransform.relativeTo(plan, pl.target().min(), pl.target().max(), pl.target().facing(), pl.relation(), pl.gap(),
+						s.occupiedBoxes());
+			} else {
+				s.transform = PlanTransform.inFrontOf(plan, s.anchorFeet, s.anchorFacing, AIBuilderConfig.get().buildDistance);
+			}
+		}
+		if (mode == Mode.REPLACE && !s.undo.isEmpty()) {
 			BuildJob.restore(level, s.undo.pop()); // the old version goes first, so its blocks don't stay behind
+			if (!s.builds.isEmpty())
+				s.builds.pop();
+		}
 		if (mode == Mode.DIFF && s.lastPlan != null)
 			for (net.minecraft.core.BlockPos p : s.lastPlan.blocks.keySet())
 				if (!plan.blocks.containsKey(p) && !s.lastPlan.blocks.get(p).isAir())
@@ -472,6 +568,7 @@ public final class BuilderManager {
 		s.undo.push(job.originals());
 		while (s.undo.size() > 10)
 			s.undo.removeLast();
+		recordPlacedBuild(s, job);
 		ServerPlayer owner = owner(server, s);
 		if (job.plan.tests.isEmpty() || !AIBuilderConfig.get().runRedstoneTests) {
 			s.state = State.IDLE;
@@ -507,6 +604,27 @@ public final class BuilderManager {
 
 	// ------------------------------------------------------------------ planning (model calls of a build)
 
+	/** True when Jen is currently planning, generating, building or testing. */
+	public static boolean isBusy(JenEntity jen) {
+		return session(jen).state != State.IDLE;
+	}
+
+	/** Remembers where the player was standing when they asked Jen to build, before the planner LLM call runs. */
+	public static void captureAnchor(JenEntity jen, ServerPlayer player) {
+		Session s = session(jen);
+		s.pendingAnchorFeet = player.blockPosition();
+		s.pendingAnchorFacing = player.getDirection();
+	}
+
+	private static void recordPlacedBuild(Session s, BuildJob job) {
+		String kind = s.built != null && s.built.spec() != null && s.built.spec().has("kind") && s.built.spec().get("kind").isJsonPrimitive()
+				? s.built.spec().get("kind").getAsString() : "";
+		BlockPos[] bounds = PlanTransform.worldBounds(job.plan, job.transform);
+		s.builds.push(new PlacedBuild(job.plan.name, kind, bounds[0], bounds[1], s.anchorFacing, job.transform));
+		while (s.builds.size() > 10)
+			s.builds.removeLast();
+	}
+
 	/**
 	 * A build's model call starts: Jen is busy (PLANNING) from now on, so undo, cancel, the benchmark harness and a second
 	 * request all see it (fix of 7 Dec 2026: she used to stay IDLE for the 2-4 s of the call). Returns the token to hand to
@@ -539,6 +657,9 @@ public final class BuilderManager {
 			return false;
 		s.generation++;
 		s.state = State.IDLE;
+		s.pendingAnchorFeet = null;
+		s.pendingAnchorFacing = null;
+		s.pendingPlacement = null;
 		TalkManager.releaseFlight(s.jenId);
 		say(player, "Okay, never mind.");
 		return true;
@@ -556,8 +677,13 @@ public final class BuilderManager {
 		if (dropPlanning(player, s))
 			return;
 		s.generation++;
-		if (s.state == State.BUILDING && s.job != null)
+		if (s.state == State.BUILDING && s.job != null) {
 			s.undo.push(s.job.originals()); // so a half-built structure can still be undone
+			recordPlacedBuild(s, s.job);
+		}
+		s.pendingAnchorFeet = null;
+		s.pendingAnchorFacing = null;
+		s.pendingPlacement = null;
 		s.state = State.IDLE;
 		say(player, "Stopped.");
 	}
@@ -576,6 +702,8 @@ public final class BuilderManager {
 			s.state = State.IDLE;
 		}
 		int n = BuildJob.restore(player.level(), s.undo.pop());
+		if (!s.builds.isEmpty())
+			s.builds.pop();
 		s.lastPlan = null;
 		s.built = null;
 		s.transform = null;
@@ -625,7 +753,23 @@ public final class BuilderManager {
 	/** Name of the last structure Jen built or is building, for talk context. */
 	public static @Nullable String lastBuildName(JenEntity jen) {
 		Session s = existingSession(jen);
-		return s == null || s.job == null ? null : s.job.plan.name;
+		if (s == null)
+			return null;
+		PlacedBuild b = s.lastBuild();
+		if (b != null)
+			return b.name();
+		return s.job == null ? null : s.job.plan.name;
+	}
+
+	/** Last build with size and direction/distance from the player, for [Game state]. */
+	public static @Nullable String describeLastBuild(JenEntity jen, BlockPos playerFeet) {
+		Session s = existingSession(jen);
+		if (s == null)
+			return null;
+		PlacedBuild b = s.lastBuild();
+		if (b != null)
+			return b.name() + " (" + b.describeFrom(playerFeet) + ")";
+		return s.job == null ? null : s.job.plan.name;
 	}
 
 	/** e.g. "idle", "building small cabin (40%)", "designing a structure" - for talk context. */

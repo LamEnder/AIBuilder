@@ -85,13 +85,18 @@ public final class GridCleanup {
 
 	/** For pools and fountains: no entrance, furniture or ladders; the largest basin is filled with water (or one is carved). */
 	public Stats runWater() {
+		return runWater(false);
+	}
+
+	/** For pools and fountains: when {@code fountain} is true, carving a basin leaves a central pillar. */
+	public Stats runWater(boolean fountain) {
 		int[] ys = yRange();
 		if (ys == null)
 			return stats;
 		stairs(ys[0], ys[1]);
 		floating();
 		removeOutdoorFurniture();
-		fillBasins();
+		fillBasins(fountain);
 		return stats;
 	}
 
@@ -737,6 +742,10 @@ public final class GridCleanup {
 	 * the floor under the water become full blocks where they are not, so the water stays put. Returns cells filled.
 	 */
 	public int fillBasins() {
+		return fillBasins(false);
+	}
+
+	public int fillBasins(boolean fountain) {
 		String[] before = shape.clone();
 		for (int y = 0; y < sy; y++) {
 			// air in this layer that a flood from the box edge cannot reach is enclosed
@@ -826,8 +835,12 @@ public final class GridCleanup {
 				shape[i] = "AIR";
 				orient[i] = "";
 			}
-		int n = keep.size() >= 2 ? keep.size() : carve();
-		if (n > 0)
+		int existing = 0;
+		for (String s : before)
+			if (s.equals("LIQUID"))
+				existing++;
+		int n = keep.size() >= 2 ? keep.size() : existing >= 2 ? 0 : carve(fountain);
+		if (n > 0 || existing > 0)
 			holdWater();
 		stats.water += n;
 		return n;
@@ -835,9 +848,10 @@ public final class GridCleanup {
 
 	/**
 	 * Carves a pool into the build's deck: the highest layer that covers at least half of the footprint, inside a 1-block rim,
-	 * 2 deep where the layer below is filled too (the floor stays). Everything above the water is cleared. Returns cells filled.
+	 * 2 deep where the layer below is filled too (the floor stays). Everything above the water is cleared. For fountains with
+	 * enough room (at least 5x5 footprint), leaves a 1x1 central pillar rising above the water. Returns cells filled.
 	 */
-	private int carve() {
+	private int carve(boolean fountain) {
 		int x0 = sx, x1 = -1, z0 = sz, z1 = -1;
 		for (int i = 0; i < shape.length; i++)
 			if (!shape[i].equals("AIR")) {
@@ -865,9 +879,19 @@ public final class GridCleanup {
 		for (int z = z0 + 1; z < z1 && deep; z++)
 			for (int x = x0 + 1; x < x1 && deep; x++)
 				deep = filled(x, yT - 1, z) && filled(x, yT - 2, z);
+		boolean pillar = fountain && x1 - x0 >= 4 && z1 - z0 >= 4;
+		int cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
 		int n = 0;
 		for (int z = z0 + 1; z < z1; z++)
 			for (int x = x0 + 1; x < x1; x++) {
+				if (pillar && x == cx && z == cz) {
+					int top = Math.min(sy - 1, yT + 2);
+					for (int y = deep ? yT - 1 : yT; y <= top; y++)
+						set(x, y, z, "FULL", "");
+					for (int y = top + 1; y < sy; y++)
+						set(x, y, z, "AIR", "");
+					continue;
+				}
 				for (int y = yT + 1; y < sy; y++)
 					set(x, y, z, "AIR", "");
 				set(x, yT, z, "LIQUID", "");

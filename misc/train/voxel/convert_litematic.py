@@ -195,10 +195,10 @@ def read_litematic(data):
     return vals, pal
 
 
-def trim(vals, pal):
-    """Crop to the blocks, strip natural ground layers from the bottom, crop again."""
+def trim(vals, pal, keep_water=False):
+    """Crop to the blocks, strip natural ground layers from the bottom, crop again. Keeps water for water builds (sunken pools)."""
     air = np.array([shape_of(nm, pr) == "AIR" for nm, pr in pal])
-    natural = np.array([nm in NATURAL or shape_of(nm, pr) == "PLANT" for nm, pr in pal])
+    natural = np.array([(nm in NATURAL and not (keep_water and nm == "water")) or shape_of(nm, pr) == "PLANT" for nm, pr in pal])
     filled = ~air[vals]
     if not filled.any():
         return None
@@ -321,12 +321,12 @@ def main():
                 if res is None:
                     stats["multi_region"] += 1
                     continue
-                t = trim(*res)
+                cat = category(os.path.basename(name))
+                t = trim(*res, keep_water=(cat == "water"))
                 if t is None:
                     stats["empty"] += 1
                     continue
                 vals, filled = t
-                cat = category(os.path.basename(name))
                 if max(vals.shape) <= args.grid:
                     for line in samples(name, vals, filled, res[1], orients, unknown):
                         out.write(json.dumps(line, separators=(",", ":")) + "\n")

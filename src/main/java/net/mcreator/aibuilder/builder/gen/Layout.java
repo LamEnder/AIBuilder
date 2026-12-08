@@ -29,7 +29,7 @@ public final class Layout {
 	public static final int MAX_TOKENS = 1200;
 	public static final List<String> TEMPLATES = List.of("castle", "winged_house", "village_row", "courtyard", "free");
 	public static final List<String> PART_KINDS = List.of("house", "cabin", "cottage", "tower", "bridge", "barn", "shop", "church", "temple", "castle",
-			"keep", "wall", "gate", "well", "windmill", "lighthouse", "shelter", "garden", "path", "other");
+			"keep", "wall", "gate", "well", "pool", "fountain", "windmill", "lighthouse", "shelter", "garden", "path", "other");
 	public static final List<String> SIDES = List.of("north", "south", "east", "west", "up");
 
 	/** The layout prompt (as in the eval). */
@@ -55,7 +55,7 @@ public final class Layout {
 	private static final Pattern BIG_WORDS = Pattern.compile("\\b(castle|fortress|fort|village|town|hamlet|manor|mansion|palace|courtyard|compound|farmstead|estate|"
 			+ "l[- ]shaped|u[- ]shaped|row of|wings?)\\b", Pattern.CASE_INSENSITIVE);
 	/** Kinds that stay one part even when the words mention a castle or village ("a castle gate", "a well in the village"). */
-	private static final Set<String> SINGLE_KINDS = Set.of("well", "gate", "wall", "garden", "bridge", "redstone", "statue");
+	private static final Set<String> SINGLE_KINDS = Set.of("well", "pool", "fountain", "gate", "wall", "garden", "bridge", "redstone", "statue");
 
 	private Layout() {
 	}
@@ -172,6 +172,8 @@ public final class Layout {
 			case "keep", "castle" -> new int[]{new int[]{11, 15, 19}[c], new int[]{11, 15, 19}[c]};
 			case "gate" -> new int[]{new int[]{7, 9, 11}[c], new int[]{5, 5, 7}[c]};
 			case "well" -> new int[]{new int[]{5, 7, 9}[c], new int[]{5, 7, 9}[c]};
+			case "pool" -> new int[]{new int[]{7, 9, 13}[c], new int[]{7, 9, 11}[c]};
+			case "fountain" -> new int[]{new int[]{7, 7, 9}[c], new int[]{7, 7, 9}[c]};
 			case "main_wing" -> new int[]{new int[]{17, 23, 29}[c], new int[]{7, 9, 11}[c]}; // two wings + a yard of 3/5/7 fit under it
 			case "wing" -> new int[]{new int[]{7, 9, 11}[c], new int[]{9, 11, 15}[c]};
 			case "row_house" -> new int[]{new int[]{7, 9, 11}[c], new int[]{7, 9, 11}[c]};
@@ -184,6 +186,7 @@ public final class Layout {
 		return switch (kind) {
 			case "tower", "lighthouse", "windmill" -> "pyramid";
 			case "keep", "castle", "gate", "well" -> "flat";
+			case "pool", "fountain" -> "none";
 			default -> "gable";
 		};
 	}
@@ -406,7 +409,7 @@ public final class Layout {
 		return p.y + p.floors * 4 + 1;
 	}
 
-	private static final Set<String> OWN_SIZE = Set.of("tower", "lighthouse", "windmill", "keep", "castle", "gate", "well");
+	private static final Set<String> OWN_SIZE = Set.of("tower", "lighthouse", "windmill", "keep", "castle", "gate", "well", "pool", "fountain");
 
 	/** Footprint from the part's role (template slot) and size class; towers, gates, wells... always use their own sizes. */
 	private static void size(Part p, @Nullable String role) {

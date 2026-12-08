@@ -78,7 +78,7 @@ public final class Clarify {
 	static final Pattern FEATURES = words("door|windows?|chimney|porch|balcony|fence|garden|path|bed|storage|chests?|crafting|furnace|lights?|lamps?|torches|"
 			+ "stairs|basement|bell|water|counter");
 	static final Pattern KIND = words("(?:house|home|cabin|watchtower|towers|cottage|hut|tower|bridge|barn|shop|market|church|chapel|temple|castle|fort|"
-			+ "fortress|wall|gate|well|windmill|lighthouse|shelter|farm|garden|statue|mansion|manor|villa|village|keep)(?:e?s)?");
+			+ "fortress|wall|gate|well|pool|fountain|pond|windmill|lighthouse|shelter|farm|garden|statue|mansion|manor|villa|village|keep)(?:e?s)?");
 	static final Pattern GENERIC = words("house|houses|home|building|castle|tower|base|place|something|thing");
 	static final Pattern CIRCUIT = words("door|doors|lamp|lamps|light|lights|clock|lever|levers|button|flip[- ]?flop|pulse|sorter|piston|pistons|elevator|farm|"
 			+ "and|or|xor|not|gate|gates|counter|lock|tnt|dispenser|trapdoor");
@@ -170,7 +170,7 @@ public final class Clarify {
 		return switch (field) {
 			case "kind" -> List.of("a house", "a tower", "a castle", "a cabin");
 			case "size" -> List.of("small", "medium", "large");
-			case "style" -> List.of("castle", "tower", "lighthouse", "windmill", "wall", "gate").contains(kind)
+			case "style" -> List.of("castle", "tower", "lighthouse", "windmill", "wall", "gate", "pool", "fountain").contains(kind)
 					? List.of("stone bricks", "cobblestone", "deepslate", "sandstone")
 					: List.of("oak", "spruce", "dark oak", "stone bricks");
 			default -> List.of("a lamp that turns on with a lever", "a 2x2 piston door", "a clock", "a T flip-flop");
@@ -313,6 +313,7 @@ public final class Clarify {
 			KIND_WORDS.put(k, k);
 		KIND_WORDS.putAll(Map.of("home", "house", "mansion", "house", "manor", "house", "villa", "house", "hut", "cabin", "watchtower", "tower",
 				"fort", "castle", "fortress", "castle", "chapel", "church", "market", "shop"));
+		KIND_WORDS.put("pond", "pool");
 		KIND_DEFAULTS.put("house", new Object[]{9, 7, 1, "gable"});
 		KIND_DEFAULTS.put("cabin", new Object[]{7, 5, 1, "gable"});
 		KIND_DEFAULTS.put("cottage", new Object[]{7, 7, 1, "gable"});
@@ -327,6 +328,8 @@ public final class Clarify {
 		KIND_DEFAULTS.put("shelter", new Object[]{5, 5, 1, "flat"});
 		KIND_DEFAULTS.put("bridge", new Object[]{15, 5, 1, "none"});
 		KIND_DEFAULTS.put("well", new Object[]{3, 3, 1, "none"});
+		KIND_DEFAULTS.put("pool", new Object[]{9, 7, 1, "none"});
+		KIND_DEFAULTS.put("fountain", new Object[]{7, 7, 1, "none"});
 		KIND_DEFAULTS.put("garden", new Object[]{9, 9, 1, "none"});
 		for (String w : List.of("oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry"))
 			MATERIALS.put(w.replace('_', ' '), new String[]{w + "_planks", w + "_log", w + "_stairs", w + "_planks"});
@@ -377,7 +380,7 @@ public final class Clarify {
 				Object[] def = KIND_DEFAULTS.get(kind);
 				int w = def != null ? (Integer) def[0] : fp[0], dd = def != null ? (Integer) def[1] : fp[1];
 				setFootprint(spec, (int) Math.round(w * f), (int) Math.round(dd * f));
-				if (f > 1.4 && spec.has("floors") && spec.get("floors").isJsonPrimitive() && !kind.equals("castle"))
+				if (f > 1.4 && spec.has("floors") && spec.get("floors").isJsonPrimitive() && !List.of("castle", "pool", "fountain").contains(kind))
 					spec.addProperty("floors", Math.min(4, spec.get("floors").getAsInt() + 1));
 				return true;
 			}
@@ -442,6 +445,7 @@ public final class Clarify {
 		spec.add("modules", new JsonArray());
 		spec.addProperty("logic", "");
 		spec.addProperty("library", "");
+		spec.addProperty("place", "here");
 		if (words("redstone").matcher(a).find() || REDSTONE_ONLY.matcher(a).find() && !KIND.matcher(a).find()) {
 			spec.addProperty("kind", "redstone");
 			setFootprint(spec, 5, 5);

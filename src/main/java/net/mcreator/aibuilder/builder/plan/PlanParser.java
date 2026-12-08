@@ -232,8 +232,9 @@ public final class PlanParser {
 		} catch (ai.onnxruntime.OrtException e) {
 			throw new IllegalArgumentException("the voxel generator failed: " + e.getMessage());
 		}
+		boolean water = net.mcreator.aibuilder.builder.gen.VoxelDecoder.wantsWater(op, req);
 		net.mcreator.aibuilder.builder.gen.VoxelDecoder.Result r = net.mcreator.aibuilder.builder.gen.VoxelDecoder.decode(gen, grid, req.sx(), req.sy(), req.sz(), style,
-				net.mcreator.aibuilder.builder.gen.VoxelDecoder.wantsWater(req.prompt(), req.words()));
+				water, water && net.mcreator.aibuilder.builder.gen.VoxelDecoder.isFountain(req));
 		if (r.blocks().isEmpty())
 			throw new IllegalArgumentException("the voxel generator returned an empty build for \"" + req.prompt() + "\"; try another prompt or seed");
 		BlockPos origin = op.has("origin") ? pos(op, "origin") : BlockPos.ZERO;

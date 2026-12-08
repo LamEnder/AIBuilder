@@ -93,25 +93,23 @@ public final class TalkManager {
 			BuilderManager.say(player, "One second, I'm still thinking about what you said...");
 			return;
 		}
-		// a build request makes Jen busy (PLANNING) for the whole planner call
-		int planning = -1;
-		if (buildIntent) {
-			planning = BuilderManager.startPlanning(jen);
-			if (planning < 0) {
-				IN_FLIGHT.remove(jenId, flight);
-				BuilderManager.say(player, "I'm busy (" + BuilderManager.session(jen).state().name().toLowerCase(Locale.ROOT)
-						+ "). Say \"" + AIBuilderConfig.get().chatTrigger + " stop\" or use /aibuild cancel first.");
-				return;
-			}
+		// check busy BEFORE building [Game state], so the current call's PLANNING state doesn't tell the model Jen is already busy
+		if (buildIntent && BuilderManager.isBusy(jen)) {
+			IN_FLIGHT.remove(jenId, flight);
+			BuilderManager.say(player, "I'm busy (" + BuilderManager.session(jen).state().name().toLowerCase(Locale.ROOT)
+					+ "). Say \"" + AIBuilderConfig.get().chatTrigger + " stop\" or use /aibuild cancel first.");
+			return;
 		}
-		int plan = planning;
 		net.mcreator.aibuilder.builder.bench.RunTrace trace = BuilderManager.session(jen).trace();
 		boolean isolated = trace != null;
 		if (isolated)
 			FEEDBACK.remove(jenId); // events of earlier benchmark runs must not leak into this one
 		Deque<Message> history = isolated ? new ArrayDeque<>() : HISTORY.computeIfAbsent(jenId, k -> new ArrayDeque<>());
 		String said = buildIntent ? message + "\n(" + player.getName().getString() + " used the build command: answer with action \"build\" and a spec.)" : message;
-		String userMsg = userMessage(player, jen, said); // consumes the pending events once
+		String userMsg = userMessage(player, jen, said); // consumes the pending events once, while state is still IDLE
+		// remember where the player stood when they asked, and mark Jen busy (PLANNING) for the whole planner call
+		BuilderManager.captureAnchor(jen, player);
+		int plan = buildIntent ? BuilderManager.startPlanning(jen) : -1;
 		MinecraftServer server = player.level().getServer();
 		// hard guard: a prompt over 0.85 of the context is compacted first, then trimmed (it must never overflow)
 		java.util.function.Supplier<List<Message>> build = () -> {
@@ -320,7 +318,7 @@ public final class TalkManager {
 			sb.append("Dimension: ").append(dim.replace('_', ' ')).append(". ");
 		sb.append("Player ").append(player.getName().getString()).append(" has ").append(Math.round(player.getHealth())).append(" health. ");
 		sb.append("Jen is ").append(BuilderManager.describeActivity(jen)).append(", ").append(Math.round(jen.distanceTo(player))).append(" blocks from the player. ");
-		String build = BuilderManager.lastBuildName(jen);
+		String build = BuilderManager.describeLastBuild(jen, player.blockPosition());
 		if (build != null)
 			sb.append("Last build: ").append(build).append(". ");
 		long hostiles = level.getEntities(jen, new AABB(player.blockPosition()).inflate(16), e -> e.isAlive() && e.getType().getCategory() == net.minecraft.world.entity.MobCategory.MONSTER).size();

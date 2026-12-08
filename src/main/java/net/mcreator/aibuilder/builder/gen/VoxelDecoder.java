@@ -1,5 +1,7 @@
 package net.mcreator.aibuilder.builder.gen;
 
+import com.google.gson.JsonObject;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -39,6 +41,22 @@ public final class VoxelDecoder {
 	/** Words that ask for water: pools, fountains, ponds (the decoder then fills the largest open-top basin, see generatorPoolFill). */
 	public static final java.util.regex.Pattern WATER_WORDS = java.util.regex.Pattern.compile(
 			"\\b(pool|pools|swimming|fountain|fountains|pond|ponds|basin|moat|aquarium|bath|water)\\b");
+	private static final java.util.regex.Pattern FOUNTAIN_WORD = java.util.regex.Pattern.compile("\\bfountains?\\b");
+
+	/** True if a generator op asks for a water build (uses explicit op "water" flag when present, else prompt/tag words). */
+	public static boolean wantsWater(JsonObject op, VoxelGenerator.Request req) {
+		if (op.has("water") && op.get("water").isJsonPrimitive())
+			return op.get("water").getAsBoolean();
+		return wantsWater(req.prompt(), req.words());
+	}
+
+	/** True if a generator request asks for a fountain (as opposed to a flat pool). */
+	public static boolean isFountain(VoxelGenerator.Request req) {
+		for (String w : req.words())
+			if (w.equalsIgnoreCase("fountain"))
+				return true;
+		return FOUNTAIN_WORD.matcher(req.prompt().toLowerCase(Locale.ROOT)).find();
+	}
 
 	/** True if a generator request asks for water. */
 	public static boolean wantsWater(String prompt, List<String> words) {
@@ -51,7 +69,11 @@ public final class VoxelDecoder {
 	}
 
 	public static Result decode(VoxelGenerator gen, VoxelGenerator.Grid g, int sx, int sy, int sz, Map<String, String> style) {
-		return decode(gen, g, sx, sy, sz, style, false);
+		return decode(gen, g, sx, sy, sz, style, false, false);
+	}
+
+	public static Result decode(VoxelGenerator gen, VoxelGenerator.Grid g, int sx, int sy, int sz, Map<String, String> style, boolean water) {
+		return decode(gen, g, sx, sy, sz, style, water, false);
 	}
 
 	/** The result: blocks keyed by position (minimum corner at 0,0,0), plus what each slot became. */
@@ -59,10 +81,11 @@ public final class VoxelDecoder {
 	}
 
 	/**
-	 * @param style role -> block id (any of wall, roof, floor, frame, glass, accent, bed); missing roles use defaults.
-	 * @param water the request asks for water (pool, fountain): with generatorPoolFill the largest open-top basin is filled
+	 * @param style    role -> block id (any of wall, roof, floor, frame, glass, accent, bed); missing roles use defaults.
+	 * @param water    the request asks for water (pool, fountain): with generatorPoolFill the largest open-top basin is filled
+	 * @param fountain true for fountains (when carving a basin, leaves a central spout pillar)
 	 */
-	public static Result decode(VoxelGenerator gen, VoxelGenerator.Grid g, int sx, int sy, int sz, Map<String, String> style, boolean water) {
+	public static Result decode(VoxelGenerator gen, VoxelGenerator.Grid g, int sx, int sy, int sz, Map<String, String> style, boolean water, boolean fountain) {
 		int G = g.size();
 		sx = Math.max(1, Math.min(G, sx));
 		sy = Math.max(1, Math.min(G, sy));
@@ -104,7 +127,7 @@ public final class VoxelDecoder {
 			GridCleanup gc = new GridCleanup(sx, sy, sz, shapeName, orientStr, gen.orientations);
 			GridCleanup.Stats st;
 			if (fill)
-				st = gc.runWater(); // a pool: no entrance, furniture or ladders
+				st = gc.runWater(fountain); // a pool or fountain: no entrance, furniture or ladders
 			else
 				st = gc.run(GridCleanup.DEFAULT_FURNITURE);
 			fillSlots(sx, sy, sz, before, shapeName, slotAt);

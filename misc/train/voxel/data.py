@@ -19,6 +19,7 @@ import quality
 NATURAL = {"grass_block", "dirt", "coarse_dirt", "podzol", "rooted_dirt", "mycelium", "dirt_path", "mud", "sand", "red_sand", "gravel",
            "clay", "snow", "snow_block", "short_grass", "tall_grass", "fern", "large_fern", "dandelion", "poppy", "azure_bluet", "oxeye_daisy",
            "cornflower", "pink_petals", "moss_carpet", "moss_block", "water"}  # not stone: often a deliberate foundation
+WATER_BUILD = re.compile(r"\b(water|pool|fountain|pond|well|aquarium|bath|basin|moat)s?\b", re.I)
 WORD = re.compile(r"[a-z0-9]+")
 
 
@@ -125,7 +126,10 @@ class VoxelSamples:
         orient = unpack(o["orient"], n).reshape(sy, sz, sx)
         slot = unpack(o["slot"], n).reshape(sy, sz, sx)
         if d.get("strip_terrain"):
-            natural_slots = {p["slot"] for p in o["palette"] if p["block"] in NATURAL}
+            cond = o.get("cond") or {}
+            text = (cond.get("prompt") or "") + " " + " ".join(cond.get("tags") or [])
+            keep_water = bool(WATER_BUILD.search(text))
+            natural_slots = {p["slot"] for p in o["palette"] if p["block"] in NATURAL and not (keep_water and p["block"] == "water")}
             if natural_slots:
                 ground = np.isin(slot, list(natural_slots))
                 # strip natural blocks in the bottom layers that are mostly natural ground
