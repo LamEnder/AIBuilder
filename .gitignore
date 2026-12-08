@@ -59,3 +59,10 @@ __pycache__/
 # for private use only, never committed or published
 run/config/aibuilder/generator/
 run/config/aibuilder/training/voxels/
+run/config/aibuilder/generator_v1/
+run/config/aibuilder/training/incoming_v2b/
+run/config/aibuilder/training/voxels_old/
+
+# Local scratch: Minecraft logs at the repo root and Claude output folders
+/logs/
+/Claude outputs/

@@ -38,14 +38,13 @@ Defines the external API `aibuilder_onnxruntime` (the ONNX Runtime Gradle block)
 | jen-flying-1.zip | 21 Oct, corrected version of the flying update (`JenBuildGoal`, `AIBuilderConfig`, `AIBuilderEvents`, `AIBUILDER.md`). Touches no MCreator-generated file. | Applied 9 Nov 2026 (its AIBUILDER.md went to `docs/`). Keep as a backup or delete. |
 
 ## research/  (Applied Research Methodology course documents)
+Current files (December 2026):
 | File | What it is |
 |------|------------|
-| Research_Proposal_Cognitive_NPCs_Minecraft_revised_tracked.docx | Revised research proposal with every change shown as tracked changes, so you can review/accept them in Word. |
-| Research_Proposal_Cognitive_NPCs_Minecraft_revised_clean.docx | Same revised proposal with all changes accepted (the version to submit). |
-| Research_Proposal_Cognitive_NPCs_Minecraft_revised.pdf | PDF of the clean revised proposal for printing (23 pages, US Letter). |
-| Research_Proposal_Cognitive_NPCs_Minecraft_revised.pptx | Final 26-slide presentation of the revised proposal, with speaker notes (about 25 min). |
-| Research_Proposal_Cognitive_NPCs_Minecraft_10min.pptx | Shorter 10-minute version of the presentation. |
-| Presentation_Script_Cognitive_NPCs_Minecraft_revised.docx | Speaking script matching the 26-slide deck: time per slide, on-screen title, what to say. |
+| Research_Report_Cognitive_NPCs_Minecraft.docx | Final research report on the course template (the version to submit). |
+| Progress_Update_Cognitive_NPCs_Minecraft.pptx | 15-slide progress-update presentation with speaker notes. |
+
+`archive/proposal_2026-10/` holds the October proposal stage, kept for reference: the revised proposal (clean and tracked-changes .docx, PDF), its 26-slide and 10-minute decks, and the speaking script.
 
 ## claude-setup/  (Claude Code configuration for this project)
 | File | What it is |
